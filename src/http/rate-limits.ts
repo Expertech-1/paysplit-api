@@ -22,31 +22,33 @@ function emailKey(prefix: string): Options['keyGenerator'] {
 }
 
 export interface RateLimiters {
-  authByIp: RequestHandler;
   loginByEmail: RequestHandler;
   emailActionsByEmail: RequestHandler;
 }
 
+const COMMON_OPTIONS = {
+  windowMs: WINDOW_MS,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: rejectWithAppError,
+} as const satisfies Partial<Options>;
+
+/** Options for a per-IP limiter; pass to rateLimit() where the routes are mounted. */
+export function ipRateLimitOptions(limit: number): Partial<Options> {
+  return {
+    ...COMMON_OPTIONS,
+    limit,
+    keyGenerator: (req) => ipKeyGenerator(req.ip ?? 'unknown'),
+  };
+}
+
 /**
- * In-memory counters: correct for the single API instance this project runs. A shared store
+ * Per-email limiters for the routes that take an email. In-memory counters: correct for the single API instance this project runs. A shared store
  * (Postgres or Redis) is needed before scaling out.
  */
-export function createRateLimiters(
-  env: Pick<Env, 'RATE_LIMIT_AUTH_PER_IP' | 'RATE_LIMIT_LOGIN_PER_EMAIL'>,
-): RateLimiters {
-  const common = {
-    windowMs: WINDOW_MS,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: rejectWithAppError,
-  } as const;
-
+export function createRateLimiters(env: Pick<Env, 'RATE_LIMIT_LOGIN_PER_EMAIL'>): RateLimiters {
+  const common = COMMON_OPTIONS;
   return {
-    authByIp: rateLimit({
-      ...common,
-      limit: env.RATE_LIMIT_AUTH_PER_IP,
-      keyGenerator: (req) => ipKeyGenerator(req.ip ?? 'unknown'),
-    }),
     // Only failed logins count, so a user who signs in normally is never locked out.
     loginByEmail: rateLimit({
       ...common,

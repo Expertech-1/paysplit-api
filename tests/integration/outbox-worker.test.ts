@@ -31,7 +31,15 @@ function recordingProvider(failuresBeforeSuccess = 0) {
   return { provider, sent };
 }
 
-function worker(provider: EmailProvider, now = () => new Date(), maxAttempts = 3) {
+// available_at is stamped by Postgres with microseconds; JS clocks have milliseconds. Run the
+// test clock a second ahead so a just-queued message is always due.
+const AHEAD_MS = 1_000;
+
+function worker(
+  provider: EmailProvider,
+  now = () => new Date(Date.now() + AHEAD_MS),
+  maxAttempts = 3,
+) {
   return createOutboxWorker({
     db: ctx.db,
     logger,
@@ -58,7 +66,7 @@ describe('outbox worker', () => {
   it('retries with backoff and gives up after the maximum attempts', async () => {
     await enqueueEmail(ctx.db, message);
     const { provider, sent } = recordingProvider(Number.POSITIVE_INFINITY);
-    let clock = Date.now();
+    let clock = Date.now() + AHEAD_MS;
     const outbox = worker(provider, () => new Date(clock));
 
     await outbox.runOnce();
@@ -82,7 +90,7 @@ describe('outbox worker', () => {
   it('recovers after a transient failure', async () => {
     await enqueueEmail(ctx.db, message);
     const { provider, sent } = recordingProvider(1);
-    let clock = Date.now();
+    let clock = Date.now() + AHEAD_MS;
     const outbox = worker(provider, () => new Date(clock));
 
     await outbox.runOnce();

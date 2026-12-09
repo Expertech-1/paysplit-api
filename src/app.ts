@@ -1,12 +1,13 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Env } from './config/env.js';
 import type { Database } from './db/client.js';
 import { createErrorHandler, notFoundHandler } from './http/middleware/error-handler.js';
 import { createRequireAuth } from './http/middleware/require-auth.js';
-import { createRateLimiters } from './http/rate-limits.js';
+import { createRateLimiters, ipRateLimitOptions } from './http/rate-limits.js';
 import type { AccessTokenSigner } from './lib/access-tokens.js';
 import type { Logger } from './lib/logger.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
@@ -44,6 +45,8 @@ export function createApp({ env, db, logger, signer }: AppDependencies): Express
   app.get('/openapi.json', (_req, res) => {
     res.json(openApiDocument);
   });
+  app.use('/v1', rateLimit(ipRateLimitOptions(env.RATE_LIMIT_API_PER_IP)));
+  app.use('/v1/auth', rateLimit(ipRateLimitOptions(env.RATE_LIMIT_AUTH_PER_IP)));
   app.use('/v1/auth', createAuthRouter({ authService, requireAuth, rateLimiters }));
   app.use('/v1', createUsersRouter({ usersService, requireAuth }));
 

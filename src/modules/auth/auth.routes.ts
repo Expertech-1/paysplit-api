@@ -23,7 +23,6 @@ export function createAuthRouter(deps: {
 }): Router {
   const { authService, requireAuth, rateLimiters } = deps;
   const router = Router();
-  router.use(rateLimiters.authByIp);
 
   router.post('/register', async (req, res) => {
     const body = parse(registerBody, req.body);

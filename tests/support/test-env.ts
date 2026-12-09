@@ -20,6 +20,7 @@ export function testEnv(overrides: NodeJS.ProcessEnv = {}): Env {
     JWT_KEY_ID: 'test-key',
     JWT_ISSUER: 'paysplit-api-test',
     JWT_AUDIENCE: 'paysplit-web-test',
+    RATE_LIMIT_API_PER_IP: '10000',
     RATE_LIMIT_AUTH_PER_IP: '10000',
     ...TEST_KEYS,
     ...overrides,

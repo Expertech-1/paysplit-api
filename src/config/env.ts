@@ -29,6 +29,7 @@ const envSchema = z
     JWT_ISSUER: z.string().min(1),
     JWT_AUDIENCE: z.string().min(1),
 
+    RATE_LIMIT_API_PER_IP: z.coerce.number().int().positive().default(600),
     RATE_LIMIT_AUTH_PER_IP: z.coerce.number().int().positive().default(50),
     RATE_LIMIT_LOGIN_PER_EMAIL: z.coerce.number().int().positive().default(5),
 
