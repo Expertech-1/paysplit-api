@@ -91,3 +91,28 @@ describe('outbox worker', () => {
     expect(sent).toHaveLength(1);
   });
 });
+
+describe('outbox claims', () => {
+  it('hides a claimed message from other polls until its lease ends', async () => {
+    await enqueueEmail(ctx.db, message);
+    let release: () => void = () => undefined;
+    const slow: EmailProvider = {
+      send: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    };
+    const first = worker(slow);
+    const { provider, sent } = recordingProvider();
+    const second = worker(provider);
+
+    const delivering = first.runOnce();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await second.runOnce()).toBe(0);
+    release();
+    await delivering;
+    expect(sent).toHaveLength(0);
+    const [row] = await ctx.db.select().from(outboxMessages);
+    expect(row?.status).toBe('sent');
+  });
+});

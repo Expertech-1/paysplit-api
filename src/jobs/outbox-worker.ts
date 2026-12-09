@@ -6,6 +6,7 @@ import {
   markOutboxMessageFailed,
   markOutboxMessageSent,
 } from '../modules/outbox/outbox.repository.js';
+import type { OutboxMessage } from '../db/schema/index.js';
 
 export type OutboxHandler = (payload: Record<string, unknown>, messageId: string) => Promise<void>;
 
@@ -26,6 +27,8 @@ export interface OutboxWorker {
   stop(): Promise<void>;
 }
 
+/** How long a claimed message stays invisible to other polls while it is being delivered. */
+const CLAIM_LEASE_MS = 5 * 60 * 1000;
 const BASE_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
 
@@ -51,36 +54,42 @@ export function createOutboxWorker({
   let running: Promise<number> | undefined;
   let stopped = true;
 
+  async function deliver(message: OutboxMessage): Promise<void> {
+    const handler = handlers[message.topic];
+    try {
+      if (!handler) throw new Error(`No handler for outbox topic "${message.topic}"`);
+      await handler(message.payload ?? {}, message.id);
+    } catch (error) {
+      const attempt = message.attempts + 1;
+      const giveUp = attempt >= maxAttempts;
+      await markOutboxMessageFailed(db, message.id, {
+        error: error instanceof Error ? error.message : String(error),
+        retryAt: giveUp ? null : new Date(now().getTime() + retryDelayMs(attempt)),
+      });
+      logger[giveUp ? 'error' : 'warn'](
+        {
+          outboxMessageId: message.id,
+          topic: message.topic,
+          attempt,
+          err: withoutQueryParams(error),
+        },
+        giveUp ? 'Outbox message failed permanently' : 'Outbox message failed; will retry',
+      );
+      return;
+    }
+    await markOutboxMessageSent(db, message.id, now());
+  }
+
+  // Handlers run outside any transaction, so a slow provider never holds row locks and each
+  // message's outcome is saved on its own.
   async function runOnce(): Promise<number> {
-    return db.transaction(async (tx) => {
-      const messages = await claimDueOutboxMessages(tx, { limit: batchSize, now: now() });
-      for (const message of messages) {
-        const handler = handlers[message.topic];
-        try {
-          if (!handler) throw new Error(`No handler for outbox topic "${message.topic}"`);
-          await handler(message.payload ?? {}, message.id);
-          await markOutboxMessageSent(tx, message.id, now());
-        } catch (error) {
-          const attempt = message.attempts + 1;
-          const giveUp = attempt >= maxAttempts;
-          const errorMessage = error instanceof Error ? error.message : String(error);
-          await markOutboxMessageFailed(tx, message.id, {
-            error: errorMessage,
-            retryAt: giveUp ? null : new Date(now().getTime() + retryDelayMs(attempt)),
-          });
-          logger[giveUp ? 'error' : 'warn'](
-            {
-              outboxMessageId: message.id,
-              topic: message.topic,
-              attempt,
-              err: withoutQueryParams(error),
-            },
-            giveUp ? 'Outbox message failed permanently' : 'Outbox message failed; will retry',
-          );
-        }
-      }
-      return messages.length;
+    const messages = await claimDueOutboxMessages(db, {
+      limit: batchSize,
+      now: now(),
+      leaseMs: CLAIM_LEASE_MS,
     });
+    for (const message of messages) await deliver(message);
+    return messages.length;
   }
 
   function schedule(): void {

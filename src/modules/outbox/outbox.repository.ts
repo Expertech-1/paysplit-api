@@ -1,5 +1,5 @@
-import { and, asc, eq, lte, sql } from 'drizzle-orm';
-import type { Executor } from '../../db/client.js';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import type { Database, Executor } from '../../db/client.js';
 import { outboxMessages, type OutboxMessage } from '../../db/schema/index.js';
 
 export async function enqueueOutboxMessage(
@@ -10,18 +10,35 @@ export async function enqueueOutboxMessage(
   await db.insert(outboxMessages).values({ topic, payload });
 }
 
-/** Claims due messages; SKIP LOCKED lets several workers run without sending one twice. */
+/**
+ * Claims due messages by pushing their available_at out by a lease, in one short transaction.
+ * SKIP LOCKED lets several workers run without claiming the same row; if a worker dies
+ * mid-delivery, the message becomes due again when the lease ends.
+ */
 export async function claimDueOutboxMessages(
-  db: Executor,
-  { limit, now }: { limit: number; now: Date },
+  db: Database,
+  { limit, now, leaseMs }: { limit: number; now: Date; leaseMs: number },
 ): Promise<OutboxMessage[]> {
-  return db
-    .select()
-    .from(outboxMessages)
-    .where(and(eq(outboxMessages.status, 'pending'), lte(outboxMessages.availableAt, now)))
-    .orderBy(asc(outboxMessages.createdAt))
-    .limit(limit)
-    .for('update', { skipLocked: true });
+  return db.transaction(async (tx) => {
+    const due = await tx
+      .select({ id: outboxMessages.id })
+      .from(outboxMessages)
+      .where(and(eq(outboxMessages.status, 'pending'), lte(outboxMessages.availableAt, now)))
+      .orderBy(asc(outboxMessages.createdAt))
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    if (due.length === 0) return [];
+    return tx
+      .update(outboxMessages)
+      .set({ availableAt: new Date(now.getTime() + leaseMs) })
+      .where(
+        inArray(
+          outboxMessages.id,
+          due.map((row) => row.id),
+        ),
+      )
+      .returning();
+  });
 }
 
 export async function markOutboxMessageSent(db: Executor, id: string, at: Date): Promise<void> {
