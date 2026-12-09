@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { withoutQueryParams } from '../../db/errors.js';
 import { AppError } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
 
@@ -44,8 +45,9 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       return;
     }
 
-    logger.error({ err: error, method: req.method, path: req.path }, 'Unhandled error');
-    Sentry.captureException(error);
+    const safeError = withoutQueryParams(error);
+    logger.error({ err: safeError, method: req.method, path: req.path }, 'Unhandled error');
+    Sentry.captureException(safeError);
     res.status(500).json({
       error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
     });

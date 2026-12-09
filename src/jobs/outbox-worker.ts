@@ -1,4 +1,5 @@
 import type { Database } from '../db/client.js';
+import { withoutQueryParams } from '../db/errors.js';
 import type { Logger } from '../lib/logger.js';
 import {
   claimDueOutboxMessages,
@@ -68,7 +69,12 @@ export function createOutboxWorker({
             retryAt: giveUp ? null : new Date(now().getTime() + retryDelayMs(attempt)),
           });
           logger[giveUp ? 'error' : 'warn'](
-            { outboxMessageId: message.id, topic: message.topic, attempt, err: error },
+            {
+              outboxMessageId: message.id,
+              topic: message.topic,
+              attempt,
+              err: withoutQueryParams(error),
+            },
             giveUp ? 'Outbox message failed permanently' : 'Outbox message failed; will retry',
           );
         }
@@ -82,7 +88,7 @@ export function createOutboxWorker({
     timer = setTimeout(() => {
       running = runOnce()
         .catch((error: unknown) => {
-          logger.error({ err: error }, 'Outbox poll failed');
+          logger.error({ err: withoutQueryParams(error) }, 'Outbox poll failed');
           return 0;
         })
         .finally(schedule);
