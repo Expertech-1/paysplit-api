@@ -1,0 +1,47 @@
+# Render Blueprint for the API. Create it from the Render dashboard (New > Blueprint) and
+# fill in the secrets it asks for; docs/DEPLOYMENT.md has the full checklist.
+services:
+  - type: web
+    name: paysplit-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    # Deploy only once CI is green; CI also migrates the database first (ci.yml, job "migrate").
+    autoDeployTrigger: checksPass
+    # devDependencies hold the TypeScript compiler, so install them even with NODE_ENV=production.
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm build
+    startCommand: node dist/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: '1'
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_POOL_MAX
+        value: '5'
+      - key: JWT_ISSUER
+        value: paysplit-api
+      - key: JWT_AUDIENCE
+        value: paysplit-web
+      # Secrets and per-deployment values: Render asks for these when the Blueprint is created.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA_CERT
+        sync: false
+      - key: WEB_APP_URL
+        sync: false
+      - key: JWT_PRIVATE_KEY
+        sync: false
+      - key: JWT_PUBLIC_KEY
+        sync: false
+      - key: JWT_KEY_ID
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: SENTRY_DSN
+        sync: false

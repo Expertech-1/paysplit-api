@@ -67,11 +67,9 @@ Errors always look like `{ "error": { "code": "VALIDATION_ERROR", "message": "..
 - **Ledger.** `ledger_transactions` and `ledger_entries` store signed bigint minor units with a currency on every row. The database enforces double entry (a deferred trigger checks each transaction sums to zero in one currency at commit), makes ledger and audit tables append-only, and gives each reference and each reversal a unique index. Balances are always `SUM(entries)`.
 - **Security.** helmet, a CORS allowlist of `WEB_APP_URL`, 100 kb JSON limit, strict Zod schemas that reject unknown keys, rate limits per IP and per email, pino with redaction of tokens, passwords and identity numbers, optional Sentry. Row level security is on for every table.
 
-## Deploying (summary)
+## Deploying
 
-1. Run `pnpm db:migrate:prod` with the owner connection, then `scripts/sql/app-role.sql` in the Supabase SQL editor (set a real password) and turn off the Supabase Data API.
-2. Set every key from `.env.example` on the host, with `DATABASE_URL` pointing at the pooler as `paysplit_api`, `NODE_ENV=production` and `TRUST_PROXY=1` on Render.
-3. `pnpm build && pnpm start`.
+Render (`render.yaml`) runs the API against Supabase Postgres. CI migrates the database before Render deploys a commit. The full checklist is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 Rate-limit counters are in memory, which is right for a single instance; move them to a shared store before running more than one.
 
