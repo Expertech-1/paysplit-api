@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { outboxMessages } from '../../src/db/schema/index.js';
+import { createOutboxWorker } from '../../src/jobs/outbox-worker.js';
+import { createLogger } from '../../src/lib/logger.js';
+import {
+  createEmailOutboxHandler,
+  EMAIL_SEND_TOPIC,
+  enqueueEmail,
+} from '../../src/modules/notifications/email-outbox.js';
+import type { EmailMessage, EmailProvider } from '../../src/ports/email-provider.js';
+import { useTestApp } from '../support/test-app.js';
+
+const ctx = useTestApp();
+const logger = createLogger({ LOG_LEVEL: 'silent', NODE_ENV: 'test' });
+const message: EmailMessage = { to: 'ada@example.com', subject: 'Hello', text: 'Body' };
+
+/** Test double for the email port; the delivered app always uses the real provider. */
+function recordingProvider(failuresBeforeSuccess = 0) {
+  const sent: { message: EmailMessage; key: string }[] = [];
+  let failures = failuresBeforeSuccess;
+  const provider: EmailProvider = {
+    send(email, key) {
+      if (failures > 0) {
+        failures -= 1;
+        return Promise.reject(new Error('provider unavailable'));
+      }
+      sent.push({ message: email, key });
+      return Promise.resolve();
+    },
+  };
+  return { provider, sent };
+}
+
+function worker(provider: EmailProvider, now = () => new Date(), maxAttempts = 3) {
+  return createOutboxWorker({
+    db: ctx.db,
+    logger,
+    now,
+    maxAttempts,
+    handlers: { [EMAIL_SEND_TOPIC]: createEmailOutboxHandler(provider) },
+  });
+}
+
+describe('outbox worker', () => {
+  it('delivers queued email once, keyed by message id, and clears the payload', async () => {
+    await enqueueEmail(ctx.db, message);
+    const { provider, sent } = recordingProvider();
+    const outbox = worker(provider);
+
+    expect(await outbox.runOnce()).toBe(1);
+    expect(await outbox.runOnce()).toBe(0);
+
+    const [row] = await ctx.db.select().from(outboxMessages);
+    expect(sent).toEqual([{ message, key: `outbox-${row?.id ?? ''}` }]);
+    expect(row).toMatchObject({ status: 'sent', payload: null, attempts: 1 });
+  });
+
+  it('retries with backoff and gives up after the maximum attempts', async () => {
+    await enqueueEmail(ctx.db, message);
+    const { provider, sent } = recordingProvider(Number.POSITIVE_INFINITY);
+    let clock = Date.now();
+    const outbox = worker(provider, () => new Date(clock));
+
+    await outbox.runOnce();
+    let [row] = await ctx.db.select().from(outboxMessages);
+    expect(row).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      lastError: 'provider unavailable',
+    });
+    expect(await outbox.runOnce()).toBe(0); // not due yet
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      clock += 60 * 60 * 1000;
+      await outbox.runOnce();
+    }
+    [row] = await ctx.db.select().from(outboxMessages);
+    expect(row).toMatchObject({ status: 'dead', attempts: 3 });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('recovers after a transient failure', async () => {
+    await enqueueEmail(ctx.db, message);
+    const { provider, sent } = recordingProvider(1);
+    let clock = Date.now();
+    const outbox = worker(provider, () => new Date(clock));
+
+    await outbox.runOnce();
+    clock += 60_000;
+    await outbox.runOnce();
+    expect(sent).toHaveLength(1);
+  });
+});

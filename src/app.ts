@@ -1,0 +1,53 @@
+import cors from 'cors';
+import express, { type Express } from 'express';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import type { Env } from './config/env.js';
+import type { Database } from './db/client.js';
+import { createErrorHandler, notFoundHandler } from './http/middleware/error-handler.js';
+import { createRequireAuth } from './http/middleware/require-auth.js';
+import { createRateLimiters } from './http/rate-limits.js';
+import type { AccessTokenSigner } from './lib/access-tokens.js';
+import type { Logger } from './lib/logger.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createAuthService } from './modules/auth/auth.service.js';
+import { createHealthRouter } from './modules/health/health.routes.js';
+import { createUsersRouter } from './modules/users/users.routes.js';
+import { createUsersService } from './modules/users/users.service.js';
+import { buildOpenApiDocument } from './openapi/document.js';
+
+export interface AppDependencies {
+  env: Env;
+  db: Database;
+  logger: Logger;
+  signer: AccessTokenSigner;
+}
+
+const JSON_BODY_LIMIT = '100kb';
+
+export function createApp({ env, db, logger, signer }: AppDependencies): Express {
+  const app = express();
+  app.set('trust proxy', env.TRUST_PROXY);
+
+  const authService = createAuthService({ db, signer, webAppUrl: env.WEB_APP_URL });
+  const usersService = createUsersService({ db });
+  const requireAuth = createRequireAuth(authService);
+  const rateLimiters = createRateLimiters(env);
+  const openApiDocument = buildOpenApiDocument();
+
+  app.use(pinoHttp({ logger, quietReqLogger: true, autoLogging: env.NODE_ENV !== 'test' }));
+  app.use(helmet());
+  app.use(cors({ origin: env.WEB_APP_URL, credentials: false }));
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+
+  app.use(createHealthRouter({ db, logger }));
+  app.get('/openapi.json', (_req, res) => {
+    res.json(openApiDocument);
+  });
+  app.use('/v1/auth', createAuthRouter({ authService, requireAuth, rateLimiters }));
+  app.use('/v1', createUsersRouter({ usersService, requireAuth }));
+
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(logger));
+  return app;
+}
