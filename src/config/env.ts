@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const pem = (label: 'PRIVATE KEY' | 'PUBLIC KEY') =>
+const pem = (label: 'PRIVATE KEY' | 'PUBLIC KEY' | 'CERTIFICATE') =>
   z
     .string()
     // Hosts often store multi-line values with literal "\n"; restore real newlines.
@@ -8,6 +8,29 @@ const pem = (label: 'PRIVATE KEY' | 'PUBLIC KEY') =>
     .refine((value) => value.startsWith(`-----BEGIN ${label}-----`), {
       error: `must be a PEM encoded ${label.toLowerCase()}`,
     });
+
+const databaseFields = {
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  // CA that signed the database server's certificate (Supabase: Database Settings > SSL
+  // Configuration). When set, every connection uses TLS verified against it.
+  DATABASE_CA_CERT: pem('CERTIFICATE').optional(),
+};
+
+type DatabaseFields = { DATABASE_URL: string; DATABASE_CA_CERT?: string | undefined };
+
+function checkDatabaseTls(env: DatabaseFields, ctx: z.RefinementCtx): void {
+  // node-postgres lets sslmode in the URL replace the verified TLS settings built from the CA.
+  if (env.DATABASE_CA_CERT && new URL(env.DATABASE_URL).searchParams.has('sslmode')) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_URL'],
+      message: 'must not set sslmode when DATABASE_CA_CERT is set',
+    });
+  }
+}
+
+const databaseEnvSchema = z.object(databaseFields).superRefine(checkDatabaseTls);
 
 const envSchema = z
   .object({
@@ -18,8 +41,7 @@ const envSchema = z
       .default('info'),
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
 
-    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-    DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+    ...databaseFields,
 
     WEB_APP_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
 
@@ -39,8 +61,9 @@ const envSchema = z
     SENTRY_DSN: z.url().optional(),
   })
   .superRefine((env, ctx) => {
+    checkDatabaseTls(env, ctx);
     if (env.NODE_ENV !== 'production') return;
-    for (const key of ['RESEND_API_KEY', 'EMAIL_FROM'] as const) {
+    for (const key of ['RESEND_API_KEY', 'EMAIL_FROM', 'DATABASE_CA_CERT'] as const) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });
     }
@@ -54,16 +77,26 @@ const envSchema = z
   });
 
 export type Env = z.infer<typeof envSchema>;
+export type DatabaseEnv = z.infer<typeof databaseEnvSchema>;
 
 /**
  * Parses configuration once at boot. Throws with every invalid key listed (values are never
  * echoed, so secrets cannot leak into logs).
  */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  return parseEnv(envSchema, source);
+}
+
+/** Only the database settings: for scripts such as migrations that need nothing else. */
+export function loadDatabaseEnv(source: NodeJS.ProcessEnv = process.env): DatabaseEnv {
+  return parseEnv(databaseEnvSchema, source);
+}
+
+function parseEnv<T extends z.ZodType>(schema: T, source: NodeJS.ProcessEnv): z.infer<T> {
   const emptyAsMissing = Object.fromEntries(
     Object.entries(source).filter(([, value]) => value !== undefined && value !== ''),
   );
-  const result = envSchema.safeParse(emptyAsMissing);
+  const result = schema.safeParse(emptyAsMissing);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.')}: ${issue.message}`,

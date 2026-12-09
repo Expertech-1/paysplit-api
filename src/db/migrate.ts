@@ -1,14 +1,22 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { z } from 'zod';
+import { loadDatabaseEnv, type DatabaseEnv } from '../config/env.js';
+import { APP_ROLE, grantAppRole } from './app-role.js';
 import { createDatabase } from './client.js';
 
-/** Applies pending migrations. Safe to run repeatedly: applied migrations are skipped. */
-export async function runMigrations(databaseUrl: string): Promise<void> {
-  const { db, pool } = createDatabase({ DATABASE_URL: databaseUrl, DATABASE_POOL_MAX: 1 });
+/**
+ * Applies pending migrations, then refreshes the API role's grants so new tables are covered.
+ * Safe to run repeatedly: applied migrations are skipped and the grants are idempotent.
+ * Connect as the tables' owner; the API's own role cannot change the schema.
+ */
+export async function runMigrations(
+  env: Pick<DatabaseEnv, 'DATABASE_URL' | 'DATABASE_CA_CERT'>,
+): Promise<{ appRoleGranted: boolean }> {
+  const { db, pool } = createDatabase({ ...env, DATABASE_POOL_MAX: 1 });
   try {
     await migrate(db, { migrationsFolder: path.resolve(process.cwd(), 'src/db/migrations') });
+    return { appRoleGranted: await grantAppRole(db) };
   } finally {
     await pool.end();
   }
@@ -16,9 +24,10 @@ export async function runMigrations(databaseUrl: string): Promise<void> {
 
 const isEntryPoint = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isEntryPoint) {
-  const databaseUrl = z
-    .url()
-    .parse(process.env.DATABASE_URL, { error: () => 'DATABASE_URL is required' });
-  await runMigrations(databaseUrl);
-  process.stdout.write('Migrations applied.\n');
+  const { appRoleGranted } = await runMigrations(loadDatabaseEnv());
+  process.stdout.write(
+    appRoleGranted
+      ? `Migrations applied. Grants for ${APP_ROLE} refreshed.\n`
+      : `Migrations applied. Role ${APP_ROLE} does not exist, so no grants were changed.\n`,
+  );
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_KEYS, testEnv } from '../support/test-env.js';
-import { loadEnv } from '../../src/config/env.js';
+import { loadDatabaseEnv, loadEnv } from '../../src/config/env.js';
+
+const CA_CERT = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
 
 describe('loadEnv', () => {
   it('parses a valid configuration and applies defaults', () => {
@@ -36,7 +38,34 @@ describe('loadEnv', () => {
 
   it('requires email settings and https in production', () => {
     expect(() => testEnv({ NODE_ENV: 'production' })).toThrow(
-      /RESEND_API_KEY: required in production[\s\S]*EMAIL_FROM[\s\S]*WEB_APP_URL: must be https/,
+      /RESEND_API_KEY: required in production[\s\S]*EMAIL_FROM[\s\S]*DATABASE_CA_CERT: required in production[\s\S]*WEB_APP_URL: must be https/,
     );
+  });
+
+  it('rejects sslmode in DATABASE_URL when a CA is given, since it would replace verified TLS', () => {
+    expect(() =>
+      testEnv({
+        DATABASE_URL: 'postgres://u:p@db.example.com:5432/postgres?sslmode=require',
+        DATABASE_CA_CERT: CA_CERT,
+      }),
+    ).toThrow(/DATABASE_URL: must not set sslmode/);
+    expect(testEnv({ DATABASE_CA_CERT: CA_CERT }).DATABASE_CA_CERT).toBe(CA_CERT);
+  });
+});
+
+describe('loadDatabaseEnv', () => {
+  it('needs only the database settings', () => {
+    const env = loadDatabaseEnv({ DATABASE_URL: 'postgres://u:p@localhost:5432/db' });
+    expect(env.DATABASE_POOL_MAX).toBe(10);
+    expect(env.DATABASE_CA_CERT).toBeUndefined();
+  });
+
+  it('applies the same TLS check as the server', () => {
+    expect(() =>
+      loadDatabaseEnv({
+        DATABASE_URL: 'postgres://u:p@localhost:5432/db?sslmode=verify-full',
+        DATABASE_CA_CERT: CA_CERT,
+      }),
+    ).toThrow(/must not set sslmode/);
   });
 });
