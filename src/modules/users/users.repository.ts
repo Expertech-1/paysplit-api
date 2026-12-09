@@ -1,0 +1,41 @@
+import { eq, isNull, and } from 'drizzle-orm';
+import type { Executor } from '../../db/client.js';
+import { users, type User } from '../../db/schema/index.js';
+
+export interface NewUser {
+  email: string;
+  firstName: string;
+  lastName: string;
+  passwordHash: string;
+}
+
+export async function findUserByEmail(db: Executor, email: string): Promise<User | undefined> {
+  const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  return user;
+}
+
+export async function findUserById(db: Executor, id: string): Promise<User | undefined> {
+  const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return user;
+}
+
+/** Returns undefined when the email is already registered (including a concurrent insert). */
+export async function insertUser(db: Executor, user: NewUser): Promise<User | undefined> {
+  const [created] = await db.insert(users).values(user).onConflictDoNothing().returning();
+  return created;
+}
+
+export async function markEmailVerified(db: Executor, userId: string, at: Date): Promise<void> {
+  await db
+    .update(users)
+    .set({ emailVerifiedAt: at })
+    .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)));
+}
+
+export async function updatePasswordHash(
+  db: Executor,
+  userId: string,
+  passwordHash: string,
+): Promise<void> {
+  await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
+}

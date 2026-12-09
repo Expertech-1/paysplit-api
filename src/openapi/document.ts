@@ -1,0 +1,21 @@
+import { createDocument } from 'zod-openapi';
+import { authPaths } from '../modules/auth/auth.openapi.js';
+import { healthPaths } from '../modules/health/health.openapi.js';
+import { usersPaths } from '../modules/users/users.openapi.js';
+
+export function buildOpenApiDocument() {
+  return createDocument({
+    openapi: '3.1.0',
+    info: {
+      title: 'PaySplit API',
+      version: '0.1.0',
+      description: 'Salary splitting API. Money amounts are integer minor units (kobo).',
+    },
+    components: {
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      },
+    },
+    paths: { ...healthPaths, ...authPaths, ...usersPaths },
+  });
+}
