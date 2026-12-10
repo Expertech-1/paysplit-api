@@ -64,9 +64,16 @@ const envSchema = z
     RATE_LIMIT_API_PER_IP: z.coerce.number().int().positive().default(600),
     RATE_LIMIT_AUTH_PER_IP: z.coerce.number().int().positive().default(50),
     RATE_LIMIT_LOGIN_PER_EMAIL: z.coerce.number().int().positive().default(5),
+    RATE_LIMIT_KYC_PER_IP: z.coerce.number().int().positive().default(30),
+    RATE_LIMIT_KYC_PER_USER: z.coerce.number().int().positive().default(10),
 
     RESEND_API_KEY: z.string().min(1).optional(),
     EMAIL_FROM: z.string().min(3).optional(),
+
+    // Prembly IdentityPass (Nigerian KYC). Sandbox and live share the URL; the keys decide.
+    PREMBLY_BASE_URL: z.url({ protocol: /^https$/ }).default('https://api.prembly.com'),
+    PREMBLY_API_KEY: z.string().min(1).optional(),
+    PREMBLY_APP_ID: z.string().min(1).optional(),
 
     SENTRY_DSN: z.url().optional(),
   })
@@ -78,6 +85,8 @@ const envSchema = z
       'EMAIL_FROM',
       'DATABASE_CA_CERT',
       'PROXY_SHARED_SECRET',
+      'PREMBLY_API_KEY',
+      'PREMBLY_APP_ID',
     ] as const) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });

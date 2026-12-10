@@ -1,0 +1,10 @@
+{
+  "status": true,
+  "detail": "Liveliness Not Detected",
+  "response_code": "00",
+  "confidence": 0.12,
+  "confidence_in_percentage": 12,
+  "verification": { "status": "NOT-VERIFIED", "reference": "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a" },
+  "widget_info": {},
+  "session": {}
+}

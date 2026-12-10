@@ -15,6 +15,9 @@ export const REDACTED_PATHS = [
   '*.refreshToken',
   '*.bvn',
   '*.nin',
+  '*.idNumber',
+  '*.selfie',
+  '*.image',
   '*.accountNumber',
 ];
 

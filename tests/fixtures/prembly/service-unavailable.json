@@ -1,0 +1,6 @@
+{
+  "status": false,
+  "detail": "Service is not available",
+  "response_code": "02",
+  "verification": { "status": "PENDING", "reference": "0f9e8d7c-6b5a-4f3e-2d1c-0b9a8f7e6d5c" }
+}

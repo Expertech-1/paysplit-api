@@ -1,0 +1,10 @@
+{
+  "status": true,
+  "detail": "Liveliness Detected",
+  "response_code": "00",
+  "confidence": 0.9999987030029297,
+  "confidence_in_percentage": 99.99987030029297,
+  "verification": { "status": "VERIFIED", "reference": "067cbed9-acda-4d30-97c2-7f8e0c2ad687" },
+  "widget_info": {},
+  "session": {}
+}

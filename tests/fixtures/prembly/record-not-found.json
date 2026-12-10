@@ -1,0 +1,6 @@
+{
+  "status": false,
+  "detail": "Record not found",
+  "response_code": "01",
+  "verification": { "status": "NOT-VERIFIED", "reference": "e5b0f2d1-9c8a-4b7e-a6d5-4c3b2a1f0e9d" }
+}

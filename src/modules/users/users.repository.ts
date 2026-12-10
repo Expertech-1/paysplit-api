@@ -39,3 +39,17 @@ export async function updatePasswordHash(
 ): Promise<void> {
   await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
 }
+
+export async function updateUserProfile(
+  db: Executor,
+  userId: string,
+  profile: { country: string; phoneNumber: string },
+): Promise<User | undefined> {
+  const [user] = await db.update(users).set(profile).where(eq(users.id, userId)).returning();
+  return user;
+}
+
+export async function findUserByIdForUpdate(db: Executor, id: string): Promise<User | undefined> {
+  const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1).for('update');
+  return user;
+}
