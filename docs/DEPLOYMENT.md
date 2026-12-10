@@ -64,17 +64,18 @@ Create an API key with sending access. Until you verify a domain, Resend only de
 
 1. **New > Blueprint**, pick `Expertech-1/paysplit-api`. Render reads `render.yaml` and asks for:
 
-   | Key                | Value                                                  |
-   | ------------------ | ------------------------------------------------------ |
-   | `DATABASE_URL`     | the API URL (`paysplit_api.<ref>`)                     |
-   | `DATABASE_CA_CERT` | the CA certificate contents                            |
-   | `WEB_APP_URL`      | the Vercel URL, e.g. `https://paysplit-web.vercel.app` |
-   | `JWT_PRIVATE_KEY`  | from `pnpm keys:generate`                              |
-   | `JWT_PUBLIC_KEY`   | from `pnpm keys:generate`                              |
-   | `JWT_KEY_ID`       | from `pnpm keys:generate`                              |
-   | `RESEND_API_KEY`   | the Resend key                                         |
-   | `EMAIL_FROM`       | `PaySplit <onboarding@resend.dev>`                     |
-   | `SENTRY_DSN`       | optional; leave empty                                  |
+   | Key                   | Value                                                  |
+   | --------------------- | ------------------------------------------------------ |
+   | `DATABASE_URL`        | the API URL (`paysplit_api.<ref>`)                     |
+   | `DATABASE_CA_CERT`    | the CA certificate contents                            |
+   | `WEB_APP_URL`         | the Vercel URL, e.g. `https://paysplit-web.vercel.app` |
+   | `JWT_PRIVATE_KEY`     | from `pnpm keys:generate`                              |
+   | `JWT_PUBLIC_KEY`      | from `pnpm keys:generate`                              |
+   | `JWT_KEY_ID`          | from `pnpm keys:generate`                              |
+   | `RESEND_API_KEY`      | the Resend key                                         |
+   | `EMAIL_FROM`          | `PaySplit <onboarding@resend.dev>`                     |
+   | `PROXY_SHARED_SECRET` | `openssl rand -hex 32`; set the same value on Vercel   |
+   | `SENTRY_DSN`          | optional; leave empty                                  |
 
    If the Vercel URL is not known yet, enter a placeholder such as `https://example.com` and
    change it once Vercel gives you the URL (the API refuses to start without a valid https URL).

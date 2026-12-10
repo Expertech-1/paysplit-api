@@ -58,6 +58,9 @@ const envSchema = z
     JWT_ISSUER: z.string().min(1),
     JWT_AUDIENCE: z.string().min(1),
 
+    // Shared with paysplit-web, which sends it with the browser's IP (src/http/client-ip.ts).
+    PROXY_SHARED_SECRET: z.string().min(32).optional(),
+
     RATE_LIMIT_API_PER_IP: z.coerce.number().int().positive().default(600),
     RATE_LIMIT_AUTH_PER_IP: z.coerce.number().int().positive().default(50),
     RATE_LIMIT_LOGIN_PER_EMAIL: z.coerce.number().int().positive().default(5),
@@ -70,7 +73,12 @@ const envSchema = z
   .superRefine((env, ctx) => {
     checkDatabaseTls(env, ctx);
     if (env.NODE_ENV !== 'production') return;
-    for (const key of ['RESEND_API_KEY', 'EMAIL_FROM', 'DATABASE_CA_CERT'] as const) {
+    for (const key of [
+      'RESEND_API_KEY',
+      'EMAIL_FROM',
+      'DATABASE_CA_CERT',
+      'PROXY_SHARED_SECRET',
+    ] as const) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });
     }

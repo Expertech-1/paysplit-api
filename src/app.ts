@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Env } from './config/env.js';
 import type { Database } from './db/client.js';
+import { createClientIpResolver } from './http/client-ip.js';
 import { createErrorHandler, notFoundHandler } from './http/middleware/error-handler.js';
 import { createRequireAuth } from './http/middleware/require-auth.js';
 import { createRateLimiters, ipRateLimitOptions } from './http/rate-limits.js';
@@ -40,6 +41,7 @@ export function createApp({ env, db, logger, signer }: AppDependencies): Express
   app.use(helmet());
   app.use(cors({ origin: env.WEB_APP_URL, credentials: false }));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(createClientIpResolver(env.PROXY_SHARED_SECRET));
 
   app.use(createHealthRouter({ db, logger }));
   app.get('/openapi.json', (_req, res) => {

@@ -17,7 +17,9 @@ function emailKey(prefix: string): Options['keyGenerator'] {
       typeof body === 'object' && body !== null && 'email' in body && typeof body.email === 'string'
         ? body.email.trim().toLowerCase()
         : null;
-    return email ? `${prefix}:${email}` : `${prefix}:ip:${ipKeyGenerator(req.ip ?? 'unknown')}`;
+    return email
+      ? `${prefix}:${email}`
+      : `${prefix}:ip:${ipKeyGenerator(req.clientIp ?? 'unknown')}`;
   };
 }
 
@@ -38,7 +40,7 @@ export function ipRateLimitOptions(limit: number): Partial<Options> {
   return {
     ...COMMON_OPTIONS,
     limit,
-    keyGenerator: (req) => ipKeyGenerator(req.ip ?? 'unknown'),
+    keyGenerator: (req) => ipKeyGenerator(req.clientIp ?? 'unknown'),
   };
 }
 
