@@ -15,8 +15,9 @@ interface CountryRules {
   identityNumberTypes: readonly IdentityNumberType[];
 }
 
-// Nigerian mobile numbers: 0 or +234, then 7, 8 or 9, then 0 or 1, then eight digits.
-const NIGERIAN_MOBILE = /^(?:\+?234|0)([789][01]\d{8})$/;
+// Nigerian mobile numbers: 0 or +234 (people often keep the 0 after it), then 7, 8 or 9,
+// then 0 or 1, then eight digits.
+const NIGERIAN_MOBILE = /^(?:\+?2340?|0)([789][01]\d{8})$/;
 
 export const COUNTRIES: Record<CountryCode, CountryRules> = {
   NG: {

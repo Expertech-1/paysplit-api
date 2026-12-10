@@ -249,6 +249,23 @@ describe('KYC rules', () => {
     expect(tooBig.status).toBe(413);
   });
 
+  it('rejects an unauthenticated selfie before reading its body', async () => {
+    const response = await request(ctx.app)
+      .post('/v1/kyc/liveness')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ selfie: 'x'.repeat(2_000_000) }));
+    expect(response.status).toBe(401);
+  });
+
+  it('does not count status reads or rejected input against the check limit', async () => {
+    const client = await withProfile();
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await client.kyc().expect(200);
+      await client.identity({ idType: 'bvn', idNumber: '1' }).expect(400);
+    }
+    await client.identity().expect(200);
+  });
+
   it('needs authentication', async () => {
     await request(ctx.app).get('/v1/kyc').expect(401);
     await request(ctx.app)

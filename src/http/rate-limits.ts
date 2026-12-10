@@ -66,10 +66,12 @@ export function createRateLimiters(
       limit: env.RATE_LIMIT_LOGIN_PER_EMAIL,
       keyGenerator: emailKey('email-action'),
     }),
-    // Each check costs money at the provider: cap them per account, whatever the IP.
+    // Each check costs money at the provider: cap them per account, whatever the IP. Only
+    // checks that got a verdict (200) count; rejected input and provider outages do not.
     // Mount after requireAuth.
     kycSubmissionsByUser: rateLimit({
       ...common,
+      skipFailedRequests: true,
       limit: env.RATE_LIMIT_KYC_PER_USER,
       keyGenerator: (req) => `kyc:${req.auth?.userId ?? 'anonymous'}`,
     }),

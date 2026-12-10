@@ -12,6 +12,7 @@ describe('Nigerian phone numbers', () => {
     ['2347011234567', '+2347011234567'],
     ['0903 123 4567', '+2349031234567'],
     ['(0810)-123-4567', '+2348101234567'],
+    ['+234 0803 123 4567', '+2348031234567'],
   ])('normalizes %s to E.164', (input, expected) => {
     expect(COUNTRIES.NG.normalizePhone(input)).toBe(expected);
   });

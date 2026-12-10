@@ -65,6 +65,11 @@ describe('Prembly identity checks', () => {
     ['service unavailable', fixture('service-unavailable'), 200],
     ['an empty wallet', fixture('insufficient-wallet'), 402],
     ['bad credentials', { status: false, message: 'Invalid API key' }, 401],
+    [
+      'an outage that also says NOT-VERIFIED',
+      { status: false, response_code: '02', verification: { status: 'NOT-VERIFIED' } },
+      200,
+    ],
     ['an unreadable body', 'not json', 502],
   ])('has no verdict on %s', async (_case, body, status) => {
     respondWith(body, status);

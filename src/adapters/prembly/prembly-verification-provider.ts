@@ -22,6 +22,7 @@ const IDENTITY_PATHS: Record<IdentityNumberType, string> = {
 };
 const LIVENESS_PATH = '/identitypass/verification/biometrics/face/liveliness_check';
 
+const SUCCESS = '00';
 /** response_code "01" is "record not found": a verdict on the number, not an outage. */
 const RECORD_NOT_FOUND = '01';
 
@@ -84,18 +85,18 @@ export function createPremblyVerificationProvider(config: PremblyConfig): Verifi
 }
 
 /**
- * VERIFIED with response_code 00 passes; NOT-VERIFIED or "record not found" fails. Anything
- * else (02 service unavailable, 03 empty wallet, PENDING, auth errors) has no verdict.
+ * A verdict needs response_code 00 (VERIFIED passes, NOT-VERIFIED fails) or 01 "record not
+ * found" (fails). Anything else (02 service unavailable, 03 empty wallet, PENDING, auth errors)
+ * has no verdict, so it is never recorded against the user.
  */
 export function toCheckResult(body: PremblyResponse): CheckResult {
   const reference = body.verification?.reference ?? null;
   const verificationStatus = body.verification?.status;
-  if (body.status && body.response_code === '00' && verificationStatus === 'VERIFIED') {
-    return { outcome: 'verified', reference };
+  if (body.response_code === SUCCESS) {
+    if (body.status && verificationStatus === 'VERIFIED') return { outcome: 'verified', reference };
+    if (verificationStatus === 'NOT-VERIFIED') return { outcome: 'not_verified', reference };
   }
-  if (verificationStatus === 'NOT-VERIFIED' || body.response_code === RECORD_NOT_FOUND) {
-    return { outcome: 'not_verified', reference };
-  }
+  if (body.response_code === RECORD_NOT_FOUND) return { outcome: 'not_verified', reference };
   throw new VerificationUnavailableError(
     `Prembly gave no verdict (response_code ${body.response_code ?? 'none'}, verification ${verificationStatus ?? 'none'})`,
   );
