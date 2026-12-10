@@ -8,6 +8,7 @@ import { createDatabase } from './db/client.js';
 import { createOutboxWorker, type OutboxWorker } from './jobs/outbox-worker.js';
 import { createAccessTokenSigner } from './lib/access-tokens.js';
 import { createLogger } from './lib/logger.js';
+import { sentryOptions } from './lib/sentry.js';
 import {
   createEmailOutboxHandler,
   EMAIL_SEND_TOPIC,
@@ -19,7 +20,7 @@ const env = loadEnv();
 const logger = createLogger(env);
 
 if (env.SENTRY_DSN) {
-  Sentry.init({ dsn: env.SENTRY_DSN, environment: env.NODE_ENV });
+  Sentry.init(sentryOptions(env.SENTRY_DSN, env.NODE_ENV));
 }
 
 const { db, pool } = createDatabase(env);
