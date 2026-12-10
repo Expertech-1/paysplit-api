@@ -17,6 +17,17 @@ describe('loadEnv', () => {
     expect(env.JWT_PUBLIC_KEY).toBe(TEST_KEYS.JWT_PUBLIC_KEY.trim());
   });
 
+  it('accepts a PEM pasted with the quotes pnpm keys:generate prints', () => {
+    const quoted = `"${TEST_KEYS.JWT_PRIVATE_KEY.trim().replace(/\n/g, '\\n')}"`;
+    expect(testEnv({ JWT_PRIVATE_KEY: quoted }).JWT_PRIVATE_KEY).toBe(
+      TEST_KEYS.JWT_PRIVATE_KEY.trim(),
+    );
+  });
+
+  it('treats space-only values as missing', () => {
+    expect(testEnv({ SENTRY_DSN: '  ' }).SENTRY_DSN).toBeUndefined();
+  });
+
   it('strips a trailing slash from WEB_APP_URL', () => {
     expect(testEnv({ WEB_APP_URL: 'https://app.example.com/' }).WEB_APP_URL).toBe(
       'https://app.example.com',

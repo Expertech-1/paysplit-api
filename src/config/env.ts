@@ -3,10 +3,17 @@ import { z } from 'zod';
 const pem = (label: 'PRIVATE KEY' | 'PUBLIC KEY' | 'CERTIFICATE') =>
   z
     .string()
-    // Hosts often store multi-line values with literal "\n"; restore real newlines.
-    .transform((value) => value.replace(/\\n/g, '\n').trim())
+    // pnpm keys:generate prints .env lines: drop the quotes around the value if they were
+    // pasted too, and restore the newlines hosts often store as a literal "\n".
+    .transform((value) =>
+      value
+        .trim()
+        .replace(/^"([\s\S]*)"$/, '$1')
+        .replace(/\\n/g, '\n')
+        .trim(),
+    )
     .refine((value) => value.startsWith(`-----BEGIN ${label}-----`), {
-      error: `must be a PEM encoded ${label.toLowerCase()}`,
+      error: `must be a PEM encoded ${label.toLowerCase()} starting with -----BEGIN ${label}-----`,
     });
 
 const databaseFields = {
@@ -93,10 +100,11 @@ export function loadDatabaseEnv(source: NodeJS.ProcessEnv = process.env): Databa
 }
 
 function parseEnv<T extends z.ZodType>(schema: T, source: NodeJS.ProcessEnv): z.infer<T> {
-  const emptyAsMissing = Object.fromEntries(
-    Object.entries(source).filter(([, value]) => value !== undefined && value !== ''),
+  // Dashboards make it easy to save a blank or space-only value: treat it as not set.
+  const blankAsMissing = Object.fromEntries(
+    Object.entries(source).filter(([, value]) => value !== undefined && value.trim() !== ''),
   );
-  const result = schema.safeParse(emptyAsMissing);
+  const result = schema.safeParse(blankAsMissing);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.')}: ${issue.message}`,
