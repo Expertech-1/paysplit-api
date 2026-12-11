@@ -73,6 +73,7 @@ const envSchema = z
     // Prembly IdentityPass (Nigerian KYC). Sandbox and live share the URL; the keys decide.
     PREMBLY_BASE_URL: z.url({ protocol: /^https$/ }).default('https://api.prembly.com'),
     PREMBLY_API_KEY: z.string().min(1).optional(),
+    // Older Prembly accounts also issue an app id; current dashboards show only the keys.
     PREMBLY_APP_ID: z.string().min(1).optional(),
 
     SENTRY_DSN: z.url().optional(),
@@ -86,7 +87,6 @@ const envSchema = z
       'DATABASE_CA_CERT',
       'PROXY_SHARED_SECRET',
       'PREMBLY_API_KEY',
-      'PREMBLY_APP_ID',
     ] as const) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });

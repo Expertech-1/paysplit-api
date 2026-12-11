@@ -43,6 +43,16 @@ describe('Prembly identity checks', () => {
     expect(body).toEqual({ number: '54651333604' });
   });
 
+  it('sends only the secret key when the account has no app id', async () => {
+    const fetchMock = respondWith(fixture('bvn-verified'));
+    await createPremblyVerificationProvider({
+      baseUrl: 'https://api.prembly.com',
+      apiKey: 'sandbox-key',
+    }).verifyIdentity({ type: 'bvn', number: '54651333604' });
+
+    expect(sentRequest(fetchMock).init.headers).not.toHaveProperty('app-id');
+  });
+
   it('sends a NIN to the NIN endpoint', async () => {
     const fetchMock = respondWith(fixture('nin-verified'));
     const result = await provider.verifyIdentity({ type: 'nin', number: '12345678901' });

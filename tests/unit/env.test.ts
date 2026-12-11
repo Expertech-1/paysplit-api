@@ -49,7 +49,7 @@ describe('loadEnv', () => {
 
   it('requires email, KYC provider settings and https in production', () => {
     expect(() => testEnv({ NODE_ENV: 'production' })).toThrow(
-      /RESEND_API_KEY: required in production[\s\S]*EMAIL_FROM[\s\S]*DATABASE_CA_CERT: required in production[\s\S]*PROXY_SHARED_SECRET: required in production[\s\S]*PREMBLY_API_KEY: required in production[\s\S]*PREMBLY_APP_ID: required in production[\s\S]*WEB_APP_URL: must be https/,
+      /RESEND_API_KEY: required in production[\s\S]*EMAIL_FROM[\s\S]*DATABASE_CA_CERT: required in production[\s\S]*PROXY_SHARED_SECRET: required in production[\s\S]*PREMBLY_API_KEY: required in production[\s\S]*WEB_APP_URL: must be https/,
     );
   });
 

@@ -26,7 +26,7 @@ if (env.SENTRY_DSN) {
 const { db, pool } = createDatabase(env);
 const signer = await createAccessTokenSigner(env);
 const verificationRouter = createVerificationRouter(
-  env.PREMBLY_API_KEY && env.PREMBLY_APP_ID
+  env.PREMBLY_API_KEY
     ? {
         NG: createPremblyVerificationProvider({
           baseUrl: env.PREMBLY_BASE_URL,
@@ -36,8 +36,8 @@ const verificationRouter = createVerificationRouter(
       }
     : {},
 );
-if (!env.PREMBLY_API_KEY || !env.PREMBLY_APP_ID) {
-  logger.warn('PREMBLY_API_KEY or PREMBLY_APP_ID not set: KYC checks answer 503 until they are');
+if (!env.PREMBLY_API_KEY) {
+  logger.warn('PREMBLY_API_KEY not set: KYC checks answer 503 until it is');
 }
 const app = createApp({ env, db, logger, signer, verificationRouter });
 

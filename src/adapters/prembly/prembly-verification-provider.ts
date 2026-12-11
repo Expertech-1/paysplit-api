@@ -9,7 +9,8 @@ import {
 export interface PremblyConfig {
   baseUrl: string;
   apiKey: string;
-  appId: string;
+  /** Sent as app-id only when the account has one. */
+  appId?: string | undefined;
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -53,7 +54,7 @@ export function createPremblyVerificationProvider(config: PremblyConfig): Verifi
           'Content-Type': 'application/json',
           Accept: 'application/json',
           'x-api-key': config.apiKey,
-          'app-id': config.appId,
+          ...(config.appId && { 'app-id': config.appId }),
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
