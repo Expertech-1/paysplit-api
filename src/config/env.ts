@@ -85,6 +85,7 @@ const envSchema = z
     // Bank for dedicated accounts: test-bank in test mode; wema-bank or titan-paystack live.
     PAYSTACK_DVA_BANK: z.string().min(1).default('test-bank'),
     RATE_LIMIT_WEBHOOKS_PER_IP: z.coerce.number().int().positive().default(600),
+    RATE_LIMIT_BANK_LOOKUPS_PER_USER: z.coerce.number().int().positive().default(30),
 
     SENTRY_DSN: z.url().optional(),
   })

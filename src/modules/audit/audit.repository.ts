@@ -21,7 +21,10 @@ export type AuditAction =
   | 'salary_account.requested'
   | 'salary_account.activated'
   | 'salary_account.failed'
-  | 'salary.received';
+  | 'salary.received'
+  | 'beneficiary.created'
+  | 'beneficiary.updated'
+  | 'beneficiary.deleted';
 
 export interface AuditEvent {
   action: AuditAction;

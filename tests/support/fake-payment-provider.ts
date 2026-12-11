@@ -4,6 +4,7 @@ import {
   PaymentRejectedError,
   PaymentUnavailableError,
   type AccountHolder,
+  type Bank,
   type CollectionAccountResult,
   type PaymentProvider,
 } from '../../src/ports/payment-provider.js';
@@ -37,6 +38,29 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve(this.openResult);
   }
 
+  /** Bank code → account number → holder name. */
+  accounts = new Map<string, Map<string, string>>([
+    ['057', new Map([['0000000000', 'ZENITH TEST ACCOUNT']])],
+    ['058', new Map([['0123456789', 'MAMA ADA OKAFOR']])],
+  ]);
+  bankLookupsDown = false;
+  readonly lookups: { bankCode: string; accountNumber: string }[] = [];
+
+  listBanks(): Promise<Bank[]> {
+    if (this.bankLookupsDown) return Promise.reject(new PaymentUnavailableError('fake outage'));
+    return Promise.resolve([
+      { code: '058', name: 'Guaranty Trust Bank' },
+      { code: '057', name: 'Zenith Bank' },
+    ]);
+  }
+
+  resolveAccount(bankCode: string, accountNumber: string) {
+    this.lookups.push({ bankCode, accountNumber });
+    if (this.bankLookupsDown) return Promise.reject(new PaymentUnavailableError('fake outage'));
+    const accountName = this.accounts.get(bankCode)?.get(accountNumber);
+    return Promise.resolve(accountName ? { accountName } : null);
+  }
+
   verifyWebhook: PaymentProvider['verifyWebhook'] = (rawBody, headers) =>
     this.paystack.verifyWebhook(rawBody, headers);
 
@@ -46,6 +70,8 @@ export class FakePaymentProvider implements PaymentProvider {
   reset(): void {
     this.openResult = activeAccount();
     this.opened.length = 0;
+    this.bankLookupsDown = false;
+    this.lookups.length = 0;
   }
 }
 

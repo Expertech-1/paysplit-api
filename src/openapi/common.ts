@@ -18,6 +18,7 @@ const errorDescriptions = {
   404: 'Not found',
   413: 'Request body too large',
   409: 'Conflicts with the current state',
+  422: 'Well formed, but the bank has no such account',
   429: 'Too many requests',
   503: 'A provider is temporarily unavailable; nothing was saved',
 } as const;

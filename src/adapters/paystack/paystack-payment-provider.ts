@@ -28,6 +28,7 @@ const envelope = z.object({
   status: z.boolean(),
   message: z.string().optional(),
   data: z.unknown().optional(),
+  meta: z.unknown().optional(),
 });
 
 const customer = z.object({ id: z.number().int(), customer_code: z.string().min(1) });
@@ -43,6 +44,24 @@ const dedicatedAccount = z.object({
 
 /** An accepted request whose account comes later (by webhook): no account number yet. */
 const pendingDedicatedAccount = z.object({ account_number: z.null().optional() }).nullish();
+
+const bankPage = z.object({
+  status: z.literal(true),
+  data: z.array(
+    z.object({
+      name: z.string().min(1),
+      code: z.string().min(1),
+      active: z.boolean(),
+      type: z.string().nullish(),
+    }),
+  ),
+  meta: z.object({ next: z.string().nullish() }).optional(),
+});
+
+/** Nigeria lists a few hundred banks; this bounds the cursor walk if the API misbehaves. */
+const MAX_BANK_PAGES = 20;
+
+const resolvedAccount = z.object({ account_name: z.string().min(1) });
 
 const webhookBody = z.object({
   event: z.string().min(1),
@@ -81,6 +100,17 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
   const now = config.now ?? (() => new Date());
 
   async function call(method: 'GET' | 'POST', path: string, body?: object): Promise<unknown> {
+    return (await request(method, path, body)).data;
+  }
+
+  /** The whole envelope (`data` plus `meta`) of a successful response. */
+  async function request(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: object,
+  ): Promise<z.output<typeof envelope>> {
+    // Queries can hold account numbers: errors name the endpoint only.
+    const endpoint = `${method} ${path.split('?')[0] ?? path}`;
     let response: Response;
     try {
       response = await fetch(new URL(path, config.baseUrl), {
@@ -94,14 +124,14 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
-      throw new PaymentUnavailableError(`Paystack ${method} ${path} failed`, { cause: error });
+      throw new PaymentUnavailableError(`Paystack ${endpoint} failed`, { cause: error });
     }
     const parsed = envelope.safeParse(await response.json().catch(() => null));
     const message = parsed.success ? parsed.data.message : undefined;
     // Bad keys (401/403), throttling (429) and outages (5xx) are on our side or temporary.
     if (response.status >= 500 || [401, 403, 429].includes(response.status) || !parsed.success) {
       throw new PaymentUnavailableError(
-        `Paystack ${method} ${path} answered HTTP ${response.status}${message ? `: ${message}` : ''}`,
+        `Paystack ${endpoint} answered HTTP ${response.status}${message ? `: ${message}` : ''}`,
       );
     }
     if (!response.ok || !parsed.data.status) {
@@ -109,7 +139,7 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
         message ?? `Paystack refused the request (${response.status})`,
       );
     }
-    return parsed.data.data;
+    return parsed.data;
   }
 
   function read<T extends z.ZodType>(schema: T, value: unknown, what: string): z.output<T> {
@@ -164,6 +194,49 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
       }
       read(pendingDedicatedAccount, assigned, 'dedicated account');
       return { status: 'pending', customerReference };
+    },
+
+    async listBanks() {
+      const banks = new Map<string, string>();
+      let cursor: string | null | undefined;
+      for (let page = 0; page < MAX_BANK_PAGES; page += 1) {
+        const query = new URLSearchParams({
+          country: 'nigeria',
+          currency: 'NGN',
+          perPage: '100',
+          use_cursor: 'true',
+          ...(cursor && { next: cursor }),
+        });
+        const result = read(
+          bankPage,
+          await request('GET', `/bank?${query.toString()}`),
+          'bank list',
+        );
+        for (const bank of result.data) {
+          if (bank.active && (bank.type ?? 'nuban') === 'nuban') banks.set(bank.code, bank.name);
+        }
+        cursor = result.meta?.next;
+        if (!cursor) break;
+      }
+      return [...banks]
+        .map(([code, name]) => ({ code, name }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+
+    async resolveAccount(bankCode, accountNumber) {
+      const query = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
+      try {
+        const account = read(
+          resolvedAccount,
+          await call('GET', `/bank/resolve?${query.toString()}`),
+          'account',
+        );
+        return { accountName: account.account_name };
+      } catch (error) {
+        // Paystack answers 422 (or 400 for a bad bank code) when there is no such account.
+        if (error instanceof PaymentRejectedError) return null;
+        throw error;
+      }
     },
 
     verifyWebhook(rawBody, headers) {

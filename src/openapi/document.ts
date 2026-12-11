@@ -1,6 +1,8 @@
 import { createDocument } from 'zod-openapi';
 import { authPaths } from '../modules/auth/auth.openapi.js';
 import { healthPaths } from '../modules/health/health.openapi.js';
+import { banksPaths } from '../modules/banks/banks.openapi.js';
+import { beneficiariesPaths } from '../modules/beneficiaries/beneficiaries.openapi.js';
 import { kycPaths } from '../modules/kyc/kyc.openapi.js';
 import { salaryAccountPaths } from '../modules/salary-accounts/salary-accounts.openapi.js';
 import { usersPaths } from '../modules/users/users.openapi.js';
@@ -18,6 +20,14 @@ export function buildOpenApiDocument() {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       },
     },
-    paths: { ...healthPaths, ...authPaths, ...usersPaths, ...kycPaths, ...salaryAccountPaths },
+    paths: {
+      ...healthPaths,
+      ...authPaths,
+      ...usersPaths,
+      ...kycPaths,
+      ...salaryAccountPaths,
+      ...banksPaths,
+      ...beneficiariesPaths,
+    },
   });
 }

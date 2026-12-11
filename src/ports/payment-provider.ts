@@ -23,6 +23,12 @@ export type CollectionAccountResult =
   | { status: 'active'; customerReference: string; account: CollectionAccount }
   | { status: 'pending'; customerReference: string };
 
+/** A bank users can pay into, by the provider's bank code. */
+export interface Bank {
+  code: string;
+  name: string;
+}
+
 /** A webhook whose signature checked out, before it is understood. */
 export interface VerifiedWebhook {
   /** Unique per event at the provider: the same delivery retried has the same key. */
@@ -60,6 +66,10 @@ export interface PaymentProvider {
   readonly name: string;
   /** Idempotent: returns the holder's existing account when the provider already has one. */
   openCollectionAccount(holder: AccountHolder): Promise<CollectionAccountResult>;
+  /** Banks that accept transfers to account numbers, sorted by name. */
+  listBanks(): Promise<Bank[]>;
+  /** The account holder's name, or null when the bank has no such account. */
+  resolveAccount(bankCode: string, accountNumber: string): Promise<{ accountName: string } | null>;
   /** Throws InvalidWebhookSignatureError unless the raw body is signed by the provider. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): VerifiedWebhook;
   toPaymentEvent(webhook: Pick<VerifiedWebhook, 'eventType' | 'payload'>): PaymentEvent;

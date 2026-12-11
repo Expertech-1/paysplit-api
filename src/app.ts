@@ -18,6 +18,10 @@ import { createAuthService } from './modules/auth/auth.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { createKycRouter, SELFIE_PATH } from './modules/kyc/kyc.routes.js';
 import { createKycService } from './modules/kyc/kyc.service.js';
+import { createBanksRouter } from './modules/banks/banks.routes.js';
+import { createBanksService } from './modules/banks/banks.service.js';
+import { createBeneficiariesRouter } from './modules/beneficiaries/beneficiaries.routes.js';
+import { createBeneficiariesService } from './modules/beneficiaries/beneficiaries.service.js';
 import { createSalaryAccountRouter } from './modules/salary-accounts/salary-accounts.routes.js';
 import {
   createSalaryAccountService,
@@ -79,6 +83,8 @@ export function createApp(
     webAppUrl: env.WEB_APP_URL,
     onApproved: (tx, user) => salaryAccountService.requestAfterKyc(tx, user),
   });
+  const banksService = createBanksService({ provider: paymentProvider, logger });
+  const beneficiariesService = createBeneficiariesService({ db, banksService });
   const requireAuth = createRequireAuth(authService);
   const rateLimiters = createRateLimiters(env);
   const openApiDocument = buildOpenApiDocument();
@@ -117,6 +123,12 @@ export function createApp(
     }),
   );
 
+  const lookupsByUser = rateLimiters.bankLookupsByUser;
+  app.use('/v1/banks', createBanksRouter({ banksService, requireAuth, lookupsByUser }));
+  app.use(
+    '/v1/beneficiaries',
+    createBeneficiariesRouter({ beneficiariesService, requireAuth, lookupsByUser }),
+  );
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
   app.use(
     createPaystackWebhookRouter({
