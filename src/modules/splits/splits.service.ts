@@ -26,7 +26,7 @@ import {
   findAutomaticExecution,
   findExecution,
   findExecutionByIdempotencyKey,
-  hasExecutionSince,
+  hasManualRunSince,
   insertSplitAllocation,
   insertSplitExecution,
   insertTransfer,
@@ -224,8 +224,8 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
         if (await findAutomaticExecution(tx, receipt.userId, payCycle)) {
           return 'pay cycle already split';
         }
-        if (await hasExecutionSince(tx, receipt.userId, receipt.createdAt)) {
-          return 'already split by a later run';
+        if (await hasManualRunSince(tx, receipt.userId, receipt.createdAt)) {
+          return 'already split by Run Now';
         }
         const balance = await unallocatedSalary(tx, salary);
         const available = balance < receipt.amountMinor ? balance : receipt.amountMinor;

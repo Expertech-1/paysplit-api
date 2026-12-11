@@ -139,12 +139,21 @@ export async function findAutomaticExecution(
   return row;
 }
 
-/** True when a split ran after `at`: money received before then was already available to it. */
-export async function hasExecutionSince(db: Executor, userId: string, at: Date): Promise<boolean> {
+/**
+ * True when Run Now ran after `at`: it used all unallocated salary, so money received before
+ * then was already split. (An automatic run only uses its own pay-in.)
+ */
+export async function hasManualRunSince(db: Executor, userId: string, at: Date): Promise<boolean> {
   const [row] = await db
     .select({ id: splitExecutions.id })
     .from(splitExecutions)
-    .where(and(eq(splitExecutions.userId, userId), gt(splitExecutions.createdAt, at)))
+    .where(
+      and(
+        eq(splitExecutions.userId, userId),
+        eq(splitExecutions.trigger, 'manual'),
+        gt(splitExecutions.createdAt, at),
+      ),
+    )
     .limit(1);
   return row !== undefined;
 }

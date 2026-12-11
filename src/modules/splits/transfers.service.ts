@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { transferSettlementPosting } from '../../core/ledger/beneficiary-transfer.js';
+import {
+  transferFeePosting,
+  transferSettlementPosting,
+} from '../../core/ledger/beneficiary-transfer.js';
 import { reversalOf } from '../../core/ledger/posting.js';
 import {
   canMoveTransfer,
@@ -117,6 +120,35 @@ export function createTransfersService(deps: {
     });
   }
 
+  /** Settled without a fee (the provider's first answer had none): book it when it is reported. */
+  async function recordLateFee(
+    tx: Executor,
+    transfer: Transfer,
+    feeMinor: bigint | null,
+  ): Promise<string> {
+    if (transfer.feeMinor !== null || feeMinor === null || feeMinor === 0n) {
+      return 'transfer already successful';
+    }
+    await insertLedgerPosting(
+      tx,
+      transferFeePosting({
+        reference: `transfer:${transfer.id}:fee`,
+        currency: transfer.currency,
+        feeMinor,
+        accounts: {
+          settlement: await findOrCreatePlatformAccount(
+            tx,
+            'provider_settlement',
+            transfer.currency,
+          ),
+          fees: await findOrCreatePlatformAccount(tx, 'fees', transfer.currency),
+        },
+      }),
+    );
+    await updateTransfer(tx, transfer.id, { feeMinor });
+    return 'transfer fee recorded';
+  }
+
   async function scheduleCheck(tx: Executor, transferId: string, check: number): Promise<void> {
     await enqueueOutboxMessage(
       tx,
@@ -134,6 +166,9 @@ export function createTransfersService(deps: {
       if (!transfer) return 'unknown transfer';
       const from = transfer.status;
       const to = result.state;
+      if (from === 'successful' && to === 'successful') {
+        return recordLateFee(tx, transfer, result.feeMinor);
+      }
       if (!canMoveTransfer(from, to)) return `transfer already ${from}`;
 
       const allocation = await findAllocation(tx, transfer.allocationId);
@@ -158,6 +193,13 @@ export function createTransfersService(deps: {
         // Failed or reversed: undo the payout if it had settled, then give the salary back.
         if (from === 'successful') {
           await reverse(tx, `transfer:${transfer.id}:settled`, `transfer:${transfer.id}:unsettled`);
+          if (await findLedgerTransactionId(tx, `transfer:${transfer.id}:fee`)) {
+            await reverse(
+              tx,
+              `transfer:${transfer.id}:fee`,
+              `transfer:${transfer.id}:fee_returned`,
+            );
+          }
         }
         await reverse(tx, reservation, `transfer:${transfer.id}:returned`);
         await updateAllocation(tx, allocation.id, { status: 'failed', allocatedMinor: 0n });

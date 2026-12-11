@@ -44,8 +44,8 @@ Node 22, Express 5, TypeScript strict (ESM), Drizzle ORM + drizzle-kit on Supaba
 - Money is `bigint` kobo with an explicit currency. Never `number` for amounts; never floats. Use `src/core/money` helpers only.
 - Percent rules are basis points; allocation = floor(salary * bps / 10000). Leftover stays in the salary account.
 - `ledger_entries` are insert-only; each `ledger_transaction` sums to zero (deferred constraint trigger). Balances = SUM of entries. Reversals are new transactions.
-- `split_executions` has a unique `(user_id, pay_cycle, trigger)` guard for automatic runs; Run Now only allocates unallocated salary. Lock the salary ledger account row (`FOR UPDATE`) inside the split transaction.
-- Transfers carry `reference = split:<executionId>:<ruleId>`; on timeout, call verify before any retry. Status never regresses after a final state.
+- `split_executions` has a unique `(user_id, pay_cycle)` guard for automatic runs; Run Now only allocates unallocated salary, once per idempotency key. Pay-ins, splits and wallet moves lock the user's `salary_accounts` row (`FOR UPDATE`) first, so they run one at a time per user.
+- A transfer's ledger reservation has reference `split:<executionId>:<ruleId>`; the provider reference is the `transfers.id` UUID (Paystack allows only `[a-z0-9_-]`, 16–50 chars), unique per allocation. On a timeout or refusal, call verify before any retry. Status never regresses after a final state (only successful → reversed).
 
 ## Security
 

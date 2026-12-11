@@ -190,7 +190,7 @@ export function createWalletsService(deps: {
         await assertKycApproved(tx, userId);
         // Same lock order as a split (salary account, then wallet), so the two never deadlock.
         const salary = await findSalaryAccountForUpdate(tx, userId);
-        if (!salary) {
+        if (salary?.status !== 'active') {
           throw new AppError(
             'SALARY_ACCOUNT_REQUIRED',
             409,

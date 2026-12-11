@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { Executor } from '../../db/client.js';
 import {
   beneficiaries,
@@ -91,12 +91,27 @@ export async function updateSplitRule(
   db: Executor,
   userId: string,
   id: string,
-  changes: Partial<SplitRuleFields> & { status?: SplitRuleStatus },
+  changes: Partial<SplitRuleFields>,
 ): Promise<SplitRule | undefined> {
   const [updated] = await db
     .update(splitRules)
     .set(changes)
     .where(and(live(userId), eq(splitRules.id, id)))
+    .returning();
+  return updated;
+}
+
+/** Moves the rule to `to` only from one of `from`; undefined when it is not in one of them. */
+export async function updateSplitRuleStatus(
+  db: Executor,
+  userId: string,
+  id: string,
+  { from, to }: { from: readonly SplitRuleStatus[]; to: SplitRuleStatus },
+): Promise<SplitRule | undefined> {
+  const [updated] = await db
+    .update(splitRules)
+    .set({ status: to })
+    .where(and(live(userId), eq(splitRules.id, id), inArray(splitRules.status, [...from])))
     .returning();
   return updated;
 }

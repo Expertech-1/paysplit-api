@@ -18,6 +18,7 @@ import {
   softDeleteSplitRule,
   softDeleteSplitRuleOfDestination,
   updateSplitRule,
+  updateSplitRuleStatus,
   type SplitRuleFields,
   type SplitRuleWithDestination,
 } from './split-rules.repository.js';
@@ -123,17 +124,21 @@ export function createSplitRulesService(deps: { db: Database }): SplitRulesServi
     }
   }
 
+  /** The status check is part of the update, so a concurrent change can never be skipped. */
   async function changeStatus(
-    userId: string,
+    actor: { userId: string; context: RequestContext },
     id: string,
-    context: RequestContext,
-    to: SplitRuleStatus,
+    move: { from: readonly SplitRuleStatus[]; to: SplitRuleStatus },
     action: AuditAction,
   ): Promise<SplitRuleDto> {
+    const { userId } = actor;
     await db.transaction(async (tx) => {
-      const rule = await updateSplitRule(tx, userId, id, { status: to });
-      if (!rule) throw notFound();
-      await audit(tx, action, { userId, context }, rule);
+      const rule = await updateSplitRuleStatus(tx, userId, id, move);
+      if (!rule) {
+        await mustFind(userId, id);
+        throw new AppError('CONFLICT', 409, 'Only an active rule can be paused.');
+      }
+      await audit(tx, action, actor, rule);
     });
     return present(userId, id);
   }
@@ -189,15 +194,21 @@ export function createSplitRulesService(deps: { db: Database }): SplitRulesServi
 
     async activate(userId, id, context) {
       await assertKycApproved(db, userId);
-      return changeStatus(userId, id, context, 'active', 'split_rule.activated');
+      return changeStatus(
+        { userId, context },
+        id,
+        { from: ['draft', 'paused', 'active'], to: 'active' },
+        'split_rule.activated',
+      );
     },
 
     async pause(userId, id, context) {
-      const { rule } = await mustFind(userId, id);
-      if (rule.status === 'draft') {
-        throw new AppError('CONFLICT', 409, 'Only an active rule can be paused.');
-      }
-      return changeStatus(userId, id, context, 'paused', 'split_rule.paused');
+      return changeStatus(
+        { userId, context },
+        id,
+        { from: ['active', 'paused'], to: 'paused' },
+        'split_rule.paused',
+      );
     },
 
     async remove(userId, id, context) {

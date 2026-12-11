@@ -50,3 +50,22 @@ export function transferSettlementPosting(input: {
     ],
   };
 }
+
+/** A provider fee reported after the transfer was settled without one. */
+export function transferFeePosting(input: {
+  reference: string;
+  currency: CurrencyCode;
+  feeMinor: bigint;
+  accounts: { settlement: string; fees: string };
+}): Posting {
+  if (input.feeMinor <= 0n) throw new RangeError('A fee adjustment must be a positive amount');
+  return {
+    reference: input.reference,
+    kind: 'beneficiary_transfer',
+    currency: input.currency,
+    lines: [
+      { accountId: input.accounts.fees, amountMinor: input.feeMinor },
+      { accountId: input.accounts.settlement, amountMinor: -input.feeMinor },
+    ],
+  };
+}

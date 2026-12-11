@@ -255,6 +255,26 @@ describe('transfers', () => {
     expect(await ledgerTotal()).toBe('0');
   });
 
+  it('books a fee the provider reports after an immediate success', async () => {
+    ctx.payments.transferScript = 'successful';
+    const client = await readyUser();
+    const mama = await client.beneficiary();
+    await client.rule(beneficiary(mama.id), fixed('5000000'));
+    await payIn();
+    const transfer = await onlyTransfer();
+    expect(transfer).toMatchObject({ status: 'successful', feeMinor: 1000n });
+
+    // The provider answered with a fee already: a webhook repeating it books nothing more.
+    await transferWebhook('transfer-success', transfer.id);
+    expect((await onlyTransfer()).feeMinor).toBe(1000n);
+
+    await ctx.db.update(transfers).set({ feeMinor: null });
+    await transferWebhook('transfer-success', transfer.id, 860703117);
+    expect((await onlyTransfer()).feeMinor).toBe(2500n);
+    expect(await ledgerTotal()).toBe('0');
+    expect(await client.salary()).toBe('45000000');
+  });
+
   it('verifies after a timeout instead of sending the transfer twice', async () => {
     ctx.payments.transferScript = 'unavailable_after_create';
     const client = await readyUser();
