@@ -64,18 +64,20 @@ Create an API key with sending access. Until you verify a domain, Resend only de
 
 1. **New > Blueprint**, pick `Expertech-1/paysplit-api`. Render reads `render.yaml` and asks for:
 
-   | Key                   | Value                                                  |
-   | --------------------- | ------------------------------------------------------ |
-   | `DATABASE_URL`        | the API URL (`paysplit_api.<ref>`)                     |
-   | `DATABASE_CA_CERT`    | the CA certificate contents                            |
-   | `WEB_APP_URL`         | the Vercel URL, e.g. `https://paysplit-web.vercel.app` |
-   | `JWT_PRIVATE_KEY`     | from `pnpm keys:generate`                              |
-   | `JWT_PUBLIC_KEY`      | from `pnpm keys:generate`                              |
-   | `JWT_KEY_ID`          | from `pnpm keys:generate`                              |
-   | `RESEND_API_KEY`      | the Resend key                                         |
-   | `EMAIL_FROM`          | `PaySplit <onboarding@resend.dev>`                     |
-   | `PROXY_SHARED_SECRET` | `openssl rand -hex 32`; set the same value on Vercel   |
-   | `SENTRY_DSN`          | optional; leave empty                                  |
+   | Key                   | Value                                                    |
+   | --------------------- | -------------------------------------------------------- |
+   | `DATABASE_URL`        | the API URL (`paysplit_api.<ref>`)                       |
+   | `DATABASE_CA_CERT`    | the CA certificate contents                              |
+   | `WEB_APP_URL`         | the Vercel URL, e.g. `https://paysplit-web.vercel.app`   |
+   | `JWT_PRIVATE_KEY`     | from `pnpm keys:generate`                                |
+   | `JWT_PUBLIC_KEY`      | from `pnpm keys:generate`                                |
+   | `JWT_KEY_ID`          | from `pnpm keys:generate`                                |
+   | `RESEND_API_KEY`      | the Resend key                                           |
+   | `EMAIL_FROM`          | `PaySplit <onboarding@resend.dev>`                       |
+   | `PROXY_SHARED_SECRET` | `openssl rand -hex 32`; set the same value on Vercel     |
+   | `PREMBLY_API_KEY`     | Prembly sandbox secret key (see below)                   |
+   | `PREMBLY_APP_ID`      | optional; only if your Prembly dashboard shows an app id |
+   | `SENTRY_DSN`          | optional; leave empty                                    |
 
    If the Vercel URL is not known yet, enter a placeholder such as `https://example.com` and
    change it once Vercel gives you the URL (the API refuses to start without a valid https URL).
@@ -87,6 +89,14 @@ Create an API key with sending access. Until you verify a domain, Resend only de
 Render's free plan sleeps after 15 idle minutes and takes about a minute to wake, which is longer
 than the web app waits. Add a free monitor (UptimeRobot or cron-job.org) that requests `/health`
 every 5 minutes. While the API sleeps, queued emails are not sent either.
+
+### 7. Prembly (KYC)
+
+In the Prembly dashboard, open **Integrations > API library**, switch the environment toggle to
+**Sandbox**, and copy the **secret key** into `PREMBLY_API_KEY`. The public key is for Prembly's
+browser widget, which PaySplit does not use. Older accounts also show an **app id**; set it as
+`PREMBLY_APP_ID` only if yours does. Add the key on Render under **Environment** before deploying
+a build that includes KYC: the API refuses to start in production without it. Sandbox test BVN: `54651333604`.
 
 ## Later changes
 

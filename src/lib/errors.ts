@@ -10,6 +10,11 @@ export type ErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'EMAIL_NOT_VERIFIED'
   | 'INVALID_TOKEN'
+  | 'PROFILE_INCOMPLETE'
+  | 'COUNTRY_LOCKED'
+  | 'KYC_STEP_NOT_ALLOWED'
+  | 'KYC_REQUIRED'
+  | 'VERIFICATION_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
 /** Field path (e.g. "email") mapped to a human readable message. */
@@ -30,3 +35,6 @@ export class AppError extends Error {
 
 export const unauthenticated = () =>
   new AppError('UNAUTHENTICATED', 401, 'Authentication is required.');
+
+export const emailNotVerified = () =>
+  new AppError('EMAIL_NOT_VERIFIED', 403, 'Verify your email address first.');

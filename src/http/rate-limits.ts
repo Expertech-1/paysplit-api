@@ -26,6 +26,7 @@ function emailKey(prefix: string): Options['keyGenerator'] {
 export interface RateLimiters {
   loginByEmail: RequestHandler;
   emailActionsByEmail: RequestHandler;
+  kycSubmissionsByUser: RequestHandler;
 }
 
 const COMMON_OPTIONS = {
@@ -45,10 +46,12 @@ export function ipRateLimitOptions(limit: number): Partial<Options> {
 }
 
 /**
- * Per-email limiters for the routes that take an email. In-memory counters: correct for the single API instance this project runs. A shared store
+ * Per-email and per-user limiters. In-memory counters: correct for the single API instance this project runs. A shared store
  * (Postgres or Redis) is needed before scaling out.
  */
-export function createRateLimiters(env: Pick<Env, 'RATE_LIMIT_LOGIN_PER_EMAIL'>): RateLimiters {
+export function createRateLimiters(
+  env: Pick<Env, 'RATE_LIMIT_LOGIN_PER_EMAIL' | 'RATE_LIMIT_KYC_PER_USER'>,
+): RateLimiters {
   const common = COMMON_OPTIONS;
   return {
     // Only failed logins count, so a user who signs in normally is never locked out.
@@ -62,6 +65,15 @@ export function createRateLimiters(env: Pick<Env, 'RATE_LIMIT_LOGIN_PER_EMAIL'>)
       ...common,
       limit: env.RATE_LIMIT_LOGIN_PER_EMAIL,
       keyGenerator: emailKey('email-action'),
+    }),
+    // Each check costs money at the provider: cap them per account, whatever the IP. Only
+    // checks that got a verdict (200) count; rejected input and provider outages do not.
+    // Mount after requireAuth.
+    kycSubmissionsByUser: rateLimit({
+      ...common,
+      skipFailedRequests: true,
+      limit: env.RATE_LIMIT_KYC_PER_USER,
+      keyGenerator: (req) => `kyc:${req.auth?.userId ?? 'anonymous'}`,
     }),
   };
 }

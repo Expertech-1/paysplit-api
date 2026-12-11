@@ -45,5 +45,7 @@ services:
         sync: false
       - key: PROXY_SHARED_SECRET
         sync: false
+      - key: PREMBLY_API_KEY
+        sync: false
       - key: SENTRY_DSN
         sync: false

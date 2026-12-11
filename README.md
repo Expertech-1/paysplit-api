@@ -1,6 +1,6 @@
 # PaySplit API
 
-Express 5 + TypeScript API for PaySplit, a salary splitter: custom auth, a double-entry ledger, and (in later PRs) KYC, salary accounts, wallets, beneficiaries, the split engine and transfers. The web app ([paysplit-web](https://github.com/Expertech-1/paysplit-web)) talks to this API server to server and generates its client from [`openapi.json`](openapi.json).
+Express 5 + TypeScript API for PaySplit, a salary splitter: custom auth, a double-entry ledger, KYC with Prembly, and (in later PRs) salary accounts, wallets, beneficiaries, the split engine and transfers. The web app ([paysplit-web](https://github.com/Expertech-1/paysplit-web)) talks to this API server to server and generates its client from [`openapi.json`](openapi.json).
 
 ## Quick start
 
@@ -56,6 +56,10 @@ Without `RESEND_API_KEY` and `EMAIL_FROM`, emails are queued in `outbox_messages
 | `POST /v1/auth/reset-password`      |        | Set a new password, end every session                     |
 | `POST /v1/auth/change-password`     | Bearer | Change password, end every session                        |
 | `GET /v1/me`                        | Bearer | The signed-in user                                        |
+| `PUT /v1/me/profile`                | Bearer | Set country and phone number                              |
+| `GET /v1/kyc`                       | Bearer | KYC status and next step                                  |
+| `POST /v1/kyc/identity`             | Bearer | Verify a BVN or NIN                                       |
+| `POST /v1/kyc/liveness`             | Bearer | Selfie liveness check; approves KYC                       |
 
 Errors always look like `{ "error": { "code": "VALIDATION_ERROR", "message": "...", "fields": { "email": "..." } } }`.
 
@@ -65,7 +69,8 @@ Errors always look like `{ "error": { "code": "VALIDATION_ERROR", "message": "..
 - **Auth.** argon2id passwords; 15-minute EdDSA access JWTs (`iss`, `aud`, `exp`, `kid` checked); 256-bit opaque refresh tokens stored as SHA-256 hashes, rotated on every use. Reusing a rotated token revokes the whole session family. Every request with a Bearer token also checks that its session is still live, so logout takes effect immediately. Email and reset tokens are hashed, single use and expire (24 h, 30 min). Generic errors and equalised timing keep emails from being probed.
 - **Durability.** Emails are written to `outbox_messages` in the same transaction as the change that caused them and delivered by the outbox worker with retries and an idempotency key.
 - **Ledger.** `ledger_transactions` and `ledger_entries` store signed bigint minor units with a currency on every row. The database enforces double entry (a deferred trigger checks each transaction sums to zero in one currency at commit), makes ledger and audit tables append-only, and gives each reference and each reversal a unique index. Balances are always `SUM(entries)`.
-- **Security.** helmet, a CORS allowlist of `WEB_APP_URL`, 100 kb JSON limit, strict Zod schemas that reject unknown keys, rate limits per IP and per email, pino with redaction of tokens, passwords and identity numbers, optional Sentry. Row level security is on for every table.
+- **KYC.** `VerificationProvider` (`src/ports/`) has a Prembly adapter for Nigeria, picked by country in `src/adapters/router.ts`. Identity (BVN or NIN) comes first, then a selfie liveness check; KYC is approved only when both pass. Only the ID type, last four digits and provider references are stored (a check constraint rejects anything else), selfies are never stored, and every check is audited. A provider outage returns 503 and saves nothing. `KycService.assertApproved` is the FR-06 gate for financial actions.
+- **Security.** helmet, a CORS allowlist of `WEB_APP_URL`, 100 kb JSON limit, strict Zod schemas that reject unknown keys, rate limits per IP, per email and per account for KYC checks, pino with redaction of tokens, passwords and identity numbers, optional Sentry. Row level security is on for every table.
 
 ## Deploying
 

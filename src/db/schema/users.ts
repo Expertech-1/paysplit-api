@@ -14,6 +14,9 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     role: userRole('role').notNull().default('user'),
     emailVerifiedAt: timestampTz('email_verified_at'),
+    // Set at profile setup: ISO 3166-1 alpha-2 country and an E.164 phone number.
+    country: text('country'),
+    phoneNumber: text('phone_number'),
     createdAt: createdAt(),
     updatedAt: timestampTz('updated_at')
       .notNull()

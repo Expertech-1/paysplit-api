@@ -1,0 +1,17 @@
+{
+  "status": true,
+  "detail": "NIN Verification Successful",
+  "response_code": "00",
+  "nin_data": {
+    "firstname": "test",
+    "middlename": "test",
+    "surname": "test",
+    "birthdate": "01-01-1990",
+    "gender": "f",
+    "telephoneno": "08000000000"
+  },
+  "verification": { "status": "VERIFIED", "reference": "7a1f6c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b" },
+  "endpoint_name": "NIN BASIC",
+  "widget_info": {},
+  "session": {}
+}

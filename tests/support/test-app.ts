@@ -2,16 +2,20 @@ import { sql } from 'drizzle-orm';
 import type { Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeEach } from 'vitest';
+import { createVerificationRouter } from '../../src/adapters/router.js';
 import { createApp } from '../../src/app.js';
 import { createDatabase, type Database } from '../../src/db/client.js';
 import { outboxMessages } from '../../src/db/schema/index.js';
 import { createAccessTokenSigner } from '../../src/lib/access-tokens.js';
 import { createLogger } from '../../src/lib/logger.js';
+import { FakeVerificationProvider } from './fake-verification-provider.js';
 import { testEnv } from './test-env.js';
 
 export interface TestContext {
   app: Express;
   db: Database;
+  /** The Nigerian KYC provider; script its answers per test. */
+  verification: FakeVerificationProvider;
 }
 
 const TABLES = [
@@ -19,6 +23,7 @@ const TABLES = [
   'ledger_transactions',
   'ledger_accounts',
   'audit_events',
+  'kyc_verifications',
   'outbox_messages',
   'one_time_tokens',
   'sessions',
@@ -32,13 +37,16 @@ const TABLES = [
 export function useTestApp(overrides: NodeJS.ProcessEnv = {}): TestContext {
   const env = testEnv(overrides);
   const { db, pool } = createDatabase(env);
-  const context = { db } as TestContext;
+  const verification = new FakeVerificationProvider();
+  const verificationRouter = createVerificationRouter({ NG: verification });
+  const context = { db, verification } as TestContext;
 
   beforeEach(async () => {
     await db.execute(sql.raw(`TRUNCATE ${TABLES.join(', ')} RESTART IDENTITY CASCADE`));
     // A fresh app per test also resets the in-memory rate limit counters.
     const signer = await createAccessTokenSigner(env);
-    context.app = createApp({ env, db, logger: createLogger(env), signer });
+    verification.reset();
+    context.app = createApp({ env, db, logger: createLogger(env), signer, verificationRouter });
   });
 
   afterAll(async () => {

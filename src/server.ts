@@ -1,11 +1,14 @@
 import * as Sentry from '@sentry/node';
+import { createPremblyVerificationProvider } from './adapters/prembly/prembly-verification-provider.js';
 import { createResendEmailProvider } from './adapters/resend/resend-email-provider.js';
+import { createVerificationRouter } from './adapters/router.js';
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { createOutboxWorker, type OutboxWorker } from './jobs/outbox-worker.js';
 import { createAccessTokenSigner } from './lib/access-tokens.js';
 import { createLogger } from './lib/logger.js';
+import { sentryOptions } from './lib/sentry.js';
 import {
   createEmailOutboxHandler,
   EMAIL_SEND_TOPIC,
@@ -17,12 +20,26 @@ const env = loadEnv();
 const logger = createLogger(env);
 
 if (env.SENTRY_DSN) {
-  Sentry.init({ dsn: env.SENTRY_DSN, environment: env.NODE_ENV });
+  Sentry.init(sentryOptions(env.SENTRY_DSN, env.NODE_ENV));
 }
 
 const { db, pool } = createDatabase(env);
 const signer = await createAccessTokenSigner(env);
-const app = createApp({ env, db, logger, signer });
+const verificationRouter = createVerificationRouter(
+  env.PREMBLY_API_KEY
+    ? {
+        NG: createPremblyVerificationProvider({
+          baseUrl: env.PREMBLY_BASE_URL,
+          apiKey: env.PREMBLY_API_KEY,
+          appId: env.PREMBLY_APP_ID,
+        }),
+      }
+    : {},
+);
+if (!env.PREMBLY_API_KEY) {
+  logger.warn('PREMBLY_API_KEY not set: KYC checks answer 503 until it is');
+}
+const app = createApp({ env, db, logger, signer, verificationRouter });
 
 let outboxWorker: OutboxWorker | undefined;
 if (env.RESEND_API_KEY && env.EMAIL_FROM) {

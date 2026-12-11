@@ -12,7 +12,12 @@ export type AuditAction =
   | 'auth.refresh_token_reused'
   | 'auth.password_reset_requested'
   | 'auth.password_reset'
-  | 'auth.password_changed';
+  | 'auth.password_changed'
+  | 'profile.updated'
+  | 'kyc.identity_verified'
+  | 'kyc.identity_failed'
+  | 'kyc.liveness_failed'
+  | 'kyc.approved';
 
 export interface AuditEvent {
   action: AuditAction;
