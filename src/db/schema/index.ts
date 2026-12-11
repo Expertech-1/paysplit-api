@@ -6,3 +6,4 @@ export * from './outbox.js';
 export * from './ledger.js';
 export * from './kyc.js';
 export * from './payments.js';
+export * from './beneficiaries.js';

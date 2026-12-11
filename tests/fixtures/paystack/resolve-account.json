@@ -1,0 +1,5 @@
+{
+  "status": true,
+  "message": "Account number resolved",
+  "data": { "account_number": "0001234567", "account_name": "DOE JANE LOREN", "bank_id": 9 }
+}

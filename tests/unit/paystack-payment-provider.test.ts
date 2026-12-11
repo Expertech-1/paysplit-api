@@ -159,6 +159,48 @@ describe('Paystack collection accounts', () => {
   });
 });
 
+describe('Paystack banks', () => {
+  it('walks every page and keeps active transfer banks once, sorted by name', async () => {
+    const fetchMock = respondInOrder(
+      [200, fixture('banks-page-1')],
+      [200, fixture('banks-page-2')],
+    );
+
+    expect(await provider.listBanks()).toEqual([
+      { code: '044', name: 'Access Bank' },
+      { code: '058', name: 'Guaranty Trust Bank' },
+      { code: '057', name: 'Zenith Bank' },
+    ]);
+    expect(call(fetchMock, 0).url).toBe(
+      'https://api.paystack.co/bank?country=nigeria&currency=NGN&perPage=100&use_cursor=true',
+    );
+    expect(call(fetchMock, 1).url).toContain('next=YmFuazoxNjk%3D');
+  });
+
+  it('resolves an account to its holder name', async () => {
+    const fetchMock = respondInOrder([200, fixture('resolve-account')]);
+
+    expect(await provider.resolveAccount('058', '0001234567')).toEqual({
+      accountName: 'DOE JANE LOREN',
+    });
+    expect(call(fetchMock, 0).url).toBe(
+      'https://api.paystack.co/bank/resolve?account_number=0001234567&bank_code=058',
+    );
+  });
+
+  it('answers null when the bank has no such account', async () => {
+    respondInOrder([422, fixture('resolve-account-not-found')]);
+    expect(await provider.resolveAccount('058', '0000000001')).toBeNull();
+  });
+
+  it('keeps account numbers out of error messages', async () => {
+    respondInOrder([503, { status: false, message: 'Down' }]);
+    const error = await provider.resolveAccount('058', '0001234567').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PaymentUnavailableError);
+    expect((error as Error).message).toBe('Paystack GET /bank/resolve answered HTTP 503: Down');
+  });
+});
+
 describe('Paystack webhook signatures', () => {
   const body = fixtureText('charge-success-dedicated-nuban');
   const raw = Buffer.from(body);

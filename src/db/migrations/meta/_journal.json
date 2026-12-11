@@ -29,6 +29,13 @@
       "when": 1796987399743,
       "tag": "0003_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796988061368,
+      "tag": "0004_beneficiaries",
+      "breakpoints": true
     }
   ]
 }

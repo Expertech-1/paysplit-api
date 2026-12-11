@@ -16,6 +16,8 @@ export type ErrorCode =
   | 'KYC_REQUIRED'
   | 'VERIFICATION_UNAVAILABLE'
   | 'PAYMENTS_UNAVAILABLE'
+  | 'ACCOUNT_NOT_FOUND'
+  | 'BENEFICIARY_EXISTS'
   | 'INTERNAL_ERROR';
 
 /** Field path (e.g. "email") mapped to a human readable message. */

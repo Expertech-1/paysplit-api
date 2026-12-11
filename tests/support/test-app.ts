@@ -27,6 +27,7 @@ export interface TestContext {
 }
 
 const TABLES = [
+  'beneficiaries',
   'salary_receipts',
   'salary_accounts',
   'provider_events',

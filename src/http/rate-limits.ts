@@ -27,6 +27,7 @@ export interface RateLimiters {
   loginByEmail: RequestHandler;
   emailActionsByEmail: RequestHandler;
   kycSubmissionsByUser: RequestHandler;
+  bankLookupsByUser: RequestHandler;
 }
 
 const COMMON_OPTIONS = {
@@ -50,7 +51,10 @@ export function ipRateLimitOptions(limit: number): Partial<Options> {
  * (Postgres or Redis) is needed before scaling out.
  */
 export function createRateLimiters(
-  env: Pick<Env, 'RATE_LIMIT_LOGIN_PER_EMAIL' | 'RATE_LIMIT_KYC_PER_USER'>,
+  env: Pick<
+    Env,
+    'RATE_LIMIT_LOGIN_PER_EMAIL' | 'RATE_LIMIT_KYC_PER_USER' | 'RATE_LIMIT_BANK_LOOKUPS_PER_USER'
+  >,
 ): RateLimiters {
   const common = COMMON_OPTIONS;
   return {
@@ -74,6 +78,13 @@ export function createRateLimiters(
       skipFailedRequests: true,
       limit: env.RATE_LIMIT_KYC_PER_USER,
       keyGenerator: (req) => `kyc:${req.auth?.userId ?? 'anonymous'}`,
+    }),
+    // Account lookups go to the bank network; stop one account from enumerating numbers.
+    // Mount after requireAuth.
+    bankLookupsByUser: rateLimit({
+      ...common,
+      limit: env.RATE_LIMIT_BANK_LOOKUPS_PER_USER,
+      keyGenerator: (req) => `bank-lookup:${req.auth?.userId ?? 'anonymous'}`,
     }),
   };
 }
