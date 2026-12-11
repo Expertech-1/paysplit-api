@@ -28,6 +28,21 @@ export async function findBeneficiary(
   return row;
 }
 
+/** Locks the beneficiary so it cannot be removed while a rule or split points at it. */
+export async function findBeneficiaryForUpdate(
+  db: Executor,
+  userId: string,
+  id: string,
+): Promise<Beneficiary | undefined> {
+  const [row] = await db
+    .select()
+    .from(beneficiaries)
+    .where(owned(userId, id))
+    .limit(1)
+    .for('update');
+  return row;
+}
+
 /** Undefined when the user already has this bank account saved. */
 export async function insertBeneficiary(
   db: Executor,

@@ -27,6 +27,11 @@ import {
   createSalaryAccountService,
   type SalaryAccountService,
 } from './modules/salary-accounts/salary-accounts.service.js';
+import { createSplitRulesRouter } from './modules/split-rules/split-rules.routes.js';
+import {
+  createSplitRulesService,
+  removeSplitRuleOfDestination,
+} from './modules/split-rules/split-rules.service.js';
 import { createWalletsRouter } from './modules/wallets/wallets.routes.js';
 import { createWalletsService } from './modules/wallets/wallets.service.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
@@ -86,8 +91,17 @@ export function createApp(
     onApproved: (tx, user) => salaryAccountService.requestAfterKyc(tx, user),
   });
   const banksService = createBanksService({ provider: paymentProvider, logger });
-  const beneficiariesService = createBeneficiariesService({ db, banksService });
-  const walletsService = createWalletsService({ db, onRemoved: async () => {} });
+  const beneficiariesService = createBeneficiariesService({
+    db,
+    banksService,
+    onRemoved: (tx, beneficiary) =>
+      removeSplitRuleOfDestination(tx, { beneficiaryId: beneficiary.id }),
+  });
+  const walletsService = createWalletsService({
+    db,
+    onRemoved: (tx, wallet) => removeSplitRuleOfDestination(tx, { walletId: wallet.id }),
+  });
+  const splitRulesService = createSplitRulesService({ db });
   const requireAuth = createRequireAuth(authService);
   const rateLimiters = createRateLimiters(env);
   const openApiDocument = buildOpenApiDocument();
@@ -133,6 +147,7 @@ export function createApp(
     createBeneficiariesRouter({ beneficiariesService, requireAuth, lookupsByUser }),
   );
   app.use('/v1/wallets', createWalletsRouter({ walletsService, requireAuth }));
+  app.use('/v1/split-rules', createSplitRulesRouter({ splitRulesService, requireAuth }));
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
   app.use(
     createPaystackWebhookRouter({

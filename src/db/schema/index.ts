@@ -8,3 +8,4 @@ export * from './kyc.js';
 export * from './payments.js';
 export * from './beneficiaries.js';
 export * from './wallets.js';
+export * from './split-rules.js';

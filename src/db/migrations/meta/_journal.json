@@ -43,6 +43,13 @@
       "when": 1797020984665,
       "tag": "0005_wallets",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797021214195,
+      "tag": "0006_split_rules",
+      "breakpoints": true
     }
   ]
 }

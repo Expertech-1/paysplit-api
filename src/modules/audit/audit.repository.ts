@@ -28,7 +28,12 @@ export type AuditAction =
   | 'wallet.created'
   | 'wallet.updated'
   | 'wallet.deleted'
-  | 'wallet.withdrawn';
+  | 'wallet.withdrawn'
+  | 'split_rule.created'
+  | 'split_rule.updated'
+  | 'split_rule.activated'
+  | 'split_rule.paused'
+  | 'split_rule.deleted';
 
 export interface AuditEvent {
   action: AuditAction;

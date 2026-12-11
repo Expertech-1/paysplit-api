@@ -27,6 +27,7 @@ export interface TestContext {
 }
 
 const TABLES = [
+  'split_rules',
   'wallets',
   'beneficiaries',
   'salary_receipts',
