@@ -123,14 +123,11 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
   function hasValidSignature(rawBody: Buffer, headers: Record<string, string | undefined>) {
     const { webhookSigningSecret } = config;
     if (webhookSigningSecret) {
-      const timestamped = headers['paystack-signature'];
-      return (
-        timestamped !== undefined &&
-        verifyTimestampedSignature(timestamped, rawBody, webhookSigningSecret, now())
-      );
+      const timestamped = headers['paystack-signature'] ?? '';
+      return verifyTimestampedSignature(timestamped, rawBody, webhookSigningSecret, now());
     }
-    const legacy = headers['x-paystack-signature'];
-    return legacy !== undefined && safeEqualHex(legacy, hmacSha512(config.secretKey, rawBody));
+    const legacy = headers['x-paystack-signature'] ?? '';
+    return safeEqualHex(legacy, hmacSha512(config.secretKey, rawBody));
   }
 
   return {
