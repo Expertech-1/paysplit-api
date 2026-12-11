@@ -108,11 +108,17 @@ export interface PaymentProvider {
 export class PaymentRejectedError extends Error {
   /** The provider's HTTP status, when it answered with one. */
   readonly httpStatus: number | undefined;
+  /** The provider's own error code, such as "not_found", when it gave one. */
+  readonly providerCode: string | undefined;
 
-  constructor(message: string, options?: ErrorOptions & { httpStatus?: number }) {
+  constructor(
+    message: string,
+    options?: ErrorOptions & { httpStatus?: number; providerCode?: string | undefined },
+  ) {
     super(message, options);
     this.name = 'PaymentRejectedError';
     this.httpStatus = options?.httpStatus;
+    this.providerCode = options?.providerCode;
   }
 }
 

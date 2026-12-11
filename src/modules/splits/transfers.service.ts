@@ -26,6 +26,7 @@ import {
 } from '../ledger/ledger.repository.js';
 import { enqueueEmail } from '../notifications/email-outbox.js';
 import { enqueueOutboxMessage } from '../outbox/outbox.repository.js';
+import { findSalaryAccountForUpdate } from '../salary-accounts/salary-accounts.repository.js';
 import { findUserById } from '../users/users.repository.js';
 import {
   findAllocation,
@@ -41,7 +42,10 @@ import { transferFailedEmail, transferSucceededEmail } from './splits.emails.js'
 
 /** Outbox topic: send a queued transfer to the provider. Payload { transferId }. */
 export const TRANSFER_INITIATE_TOPIC = 'transfer.initiate';
-/** Outbox topic: ask the provider how a pending transfer ended. Payload { transferId, check }. */
+/**
+ * Outbox topic: ask the provider how a sent transfer ended. Payload { transferId, check }. The
+ * checks start when a transfer is first sent, so one that never reached the provider is sent again.
+ */
 export const TRANSFER_VERIFY_TOPIC = 'transfer.verify';
 
 /** First check 10 minutes after the provider accepts, then doubling, at most 6 hours apart. */
@@ -59,7 +63,7 @@ const SYSTEM_CONTEXT = { ip: null, userAgent: null };
 export interface TransfersService {
   /** Outbox handler. Never pays twice: a transfer whose first request may have reached the provider is verified before it is sent again. */
   initiate(transferId: string): Promise<void>;
-  /** Outbox handler: reconciles a pending transfer with the provider, then checks again later. */
+  /** Outbox handler: reconciles a sent transfer with the provider, then checks again later. */
   verify(transferId: string, check: number): Promise<void>;
   /** Applies what the provider says (webhook or answer). Says what it did. */
   apply(result: TransferResult): Promise<string>;
@@ -182,15 +186,16 @@ export function createTransfersService(deps: {
         completedAt: isFinalTransferState(to) ? now : null,
       });
 
-      if (to === 'pending') {
-        await scheduleCheck(tx, transfer.id, 1);
-        return 'transfer pending';
-      }
+      // Checks are already scheduled from the first send.
+      if (to === 'pending') return 'transfer pending';
       if (to === 'successful') {
-        await settle(tx, transfer, result.feeMinor ?? 0n);
+        // A fee seen while pending counts when the success arrives without one.
+        await settle(tx, transfer, result.feeMinor ?? transfer.feeMinor ?? 0n);
         await updateAllocation(tx, allocation.id, { status: 'successful' });
       } else {
-        // Failed or reversed: undo the payout if it had settled, then give the salary back.
+        // Failed or reversed: undo the payout if it had settled, then give the salary back,
+        // under the salary account lock like every other move into or out of it.
+        await findSalaryAccountForUpdate(tx, transfer.userId);
         if (from === 'successful') {
           await reverse(tx, `transfer:${transfer.id}:settled`, `transfer:${transfer.id}:unsettled`);
           if (await findLedgerTransactionId(tx, `transfer:${transfer.id}:fee`)) {
@@ -279,27 +284,36 @@ export function createTransfersService(deps: {
           return;
         }
       } else {
-        await updateTransfer(db, transfer.id, { initiatedAt: new Date() });
+        // Checks start with the first send, so a transfer whose sending fails for good is
+        // still reconciled (and sent again if the provider never got it).
+        await db.transaction(async (tx) => {
+          await updateTransfer(tx, transfer.id, { initiatedAt: new Date() });
+          await scheduleCheck(tx, transfer.id, 1);
+        });
       }
       await apply(await send(transfer));
     },
 
     async verify(transferId, check) {
       const transfer = await findTransfer(db, transferId);
-      if (transfer?.status !== 'pending') return;
+      if (!transfer || isFinalTransferState(transfer.status)) return;
       const known = await provider.verifyTransfer(transfer.id);
-      if (known && known.state !== 'pending') {
-        await apply(known);
-        return;
-      }
+      if (known) await apply(known);
+      if (known && known.state !== 'pending') return;
       if (check >= MAX_TRANSFER_CHECKS) {
         logger.error(
-          { transferId, checks: check, found: known !== null },
+          { transferId, checks: check, status: transfer.status, found: known !== null },
           'Transfer still unresolved after every check; reconcile it by hand',
         );
         return;
       }
-      await db.transaction((tx) => scheduleCheck(tx, transfer.id, check + 1));
+      await db.transaction(async (tx) => {
+        // Never reached the provider: send it again (initiate verifies first, so never twice).
+        if (!known && transfer.status === 'queued') {
+          await enqueueOutboxMessage(tx, TRANSFER_INITIATE_TOPIC, { transferId: transfer.id });
+        }
+        await scheduleCheck(tx, transfer.id, check + 1);
+      });
     },
   };
 }

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   auditEvents,
   ledgerEntries,
+  ledgerTransactions,
   outboxMessages,
   salaryReceipts,
   splitExecutions,
@@ -99,6 +100,12 @@ async function ledgerTotal(): Promise<string | undefined> {
     .select({ sum: sql<string>`coalesce(sum(${ledgerEntries.amountMinor}), 0)` })
     .from(ledgerEntries);
   return row?.sum;
+}
+
+function requireTransfersService() {
+  const service = ctx.services.transfersService;
+  if (!service) throw new Error('No transfers service');
+  return service;
 }
 
 const wallet = (id: string) => ({ type: 'wallet', id });
@@ -325,7 +332,7 @@ describe('transfers', () => {
       .select()
       .from(outboxMessages)
       .where(eq(outboxMessages.topic, 'transfer.verify'));
-    // One from the provider accepting it, one from this check.
+    // One from the first send, one from this check.
     expect(checks.map((check) => check.payload?.check)).toEqual([1, 2]);
 
     ctx.payments.settleTransfer(transfer.id, 'successful');
@@ -333,6 +340,43 @@ describe('transfers', () => {
     expect((await onlyTransfer()).status).toBe('successful');
     const [summary] = (await client.list().expect(200)).body.executions;
     expect(summary.status).toBe('successful');
+  });
+  it('sends a transfer again when its first check finds the provider never got it', async () => {
+    ctx.payments.transferScript = 'unavailable';
+    const client = await readyUser();
+    const mama = await client.beneficiary();
+    await client.rule(beneficiary(mama.id), fixed('5000000'));
+    await payIn();
+    const transfer = await onlyTransfer();
+    expect(transfer.status).toBe('queued');
+
+    // Sending keeps failing until the outbox gives up; the check scheduled at the first send
+    // still finds the transfer and sends it again.
+    ctx.payments.transferScript = 'pending';
+    await ctx.db.delete(outboxMessages).where(eq(outboxMessages.topic, 'transfer.initiate'));
+    await requireTransfersService().verify(transfer.id, 1);
+    await ctx.runPaymentJobs();
+
+    expect((await onlyTransfer()).status).toBe('pending');
+    expect(ctx.payments.transfers.size).toBe(1);
+    expect(await client.salary()).toBe('45000000');
+  });
+
+  it('books the fee seen while pending when the success arrives without one', async () => {
+    const { transfer } = await withPendingTransfer();
+    // As when the provider's first answer (pending) already carried the fee.
+    await ctx.db.update(transfers).set({ feeMinor: 2000n });
+
+    ctx.payments.settleTransfer(transfer.id, 'successful', null);
+    await requireTransfersService().verify(transfer.id, 1);
+
+    const settled = await ctx.db
+      .select({ amountMinor: ledgerEntries.amountMinor })
+      .from(ledgerEntries)
+      .innerJoin(ledgerTransactions, eq(ledgerEntries.transactionId, ledgerTransactions.id))
+      .where(eq(ledgerTransactions.reference, `transfer:${transfer.id}:settled`));
+    expect(settled.map((line) => line.amountMinor)).toContain(2000n);
+    expect(await ledgerTotal()).toBe('0');
   });
 });
 

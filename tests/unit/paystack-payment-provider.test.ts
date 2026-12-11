@@ -382,9 +382,17 @@ describe('Paystack transfers', () => {
     expect(call(fetchMock, 0).url).toBe(`https://api.paystack.co/transfer/verify/${reference}`);
   });
 
-  it('answers null for a reference Paystack never received', async () => {
-    respondInOrder([404, fixture('transfer-not-found')]);
-    await expect(provider.verifyTransfer(reference)).resolves.toBeNull();
+  it.each([404, 400])(
+    'answers null for a reference Paystack never received (HTTP %i)',
+    async (httpStatus) => {
+      respondInOrder([httpStatus, fixture('transfer-not-found')]);
+      await expect(provider.verifyTransfer(reference)).resolves.toBeNull();
+    },
+  );
+
+  it('still throws when verify is refused for another reason', async () => {
+    respondInOrder([400, { status: false, message: 'Invalid reference', code: 'invalid_params' }]);
+    await expect(provider.verifyTransfer(reference)).rejects.toBeInstanceOf(PaymentRejectedError);
   });
 
   it('reads transfer webhooks by event, keeping the provider reason on failures', () => {

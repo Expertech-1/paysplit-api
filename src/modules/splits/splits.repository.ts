@@ -1,7 +1,9 @@
-import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Executor } from '../../db/client.js';
 import {
   beneficiaries,
+  salaryReceiptSplits,
+  salaryReceipts,
   splitAllocations,
   splitExecutions,
   splitRules,
@@ -22,11 +24,15 @@ export type RunnableRule =
   | { rule: SplitRule; destination: { type: 'beneficiary'; beneficiary: Beneficiary } };
 
 /**
- * The user's active rules whose destination still exists, in execution order. Destinations are
- * locked (shared) so none is removed while the split pays into it; a removal that committed
- * first drops its rule here.
+ * The user's active rules whose destination still exists, in execution order. A split locks the
+ * destinations (shared) so none is removed while it pays into them; a removal that committed
+ * first drops its rule here. A preview reads without locking.
  */
-export async function lockRunnableRules(db: Executor, userId: string): Promise<RunnableRule[]> {
+export async function findRunnableRules(
+  db: Executor,
+  userId: string,
+  { lock }: { lock: boolean },
+): Promise<RunnableRule[]> {
   const rules = await db
     .select()
     .from(splitRules)
@@ -42,36 +48,32 @@ export async function lockRunnableRules(db: Executor, userId: string): Promise<R
 
   const walletIds = rules.flatMap((rule) => (rule.walletId ? [rule.walletId] : []));
   const beneficiaryIds = rules.flatMap((rule) => (rule.beneficiaryId ? [rule.beneficiaryId] : []));
-  const lockedWallets = walletIds.length
-    ? await db
-        .select()
-        .from(wallets)
-        .where(
-          and(
-            inArray(wallets.id, walletIds),
-            eq(wallets.userId, userId),
-            isNull(wallets.deletedAt),
-          ),
-        )
-        .orderBy(wallets.id)
-        .for('share')
+  const walletQuery = db
+    .select()
+    .from(wallets)
+    .where(
+      and(inArray(wallets.id, walletIds), eq(wallets.userId, userId), isNull(wallets.deletedAt)),
+    )
+    .orderBy(wallets.id);
+  const destinationWallets = walletIds.length
+    ? await (lock ? walletQuery.for('share') : walletQuery)
     : [];
-  const lockedBeneficiaries = beneficiaryIds.length
-    ? await db
-        .select()
-        .from(beneficiaries)
-        .where(
-          and(
-            inArray(beneficiaries.id, beneficiaryIds),
-            eq(beneficiaries.userId, userId),
-            isNull(beneficiaries.deletedAt),
-          ),
-        )
-        .orderBy(beneficiaries.id)
-        .for('share')
+  const beneficiaryQuery = db
+    .select()
+    .from(beneficiaries)
+    .where(
+      and(
+        inArray(beneficiaries.id, beneficiaryIds),
+        eq(beneficiaries.userId, userId),
+        isNull(beneficiaries.deletedAt),
+      ),
+    )
+    .orderBy(beneficiaries.id);
+  const destinationBeneficiaries = beneficiaryIds.length
+    ? await (lock ? beneficiaryQuery.for('share') : beneficiaryQuery)
     : [];
-  const walletById = new Map(lockedWallets.map((wallet) => [wallet.id, wallet]));
-  const beneficiaryById = new Map(lockedBeneficiaries.map((row) => [row.id, row]));
+  const walletById = new Map(destinationWallets.map((wallet) => [wallet.id, wallet]));
+  const beneficiaryById = new Map(destinationBeneficiaries.map((row) => [row.id, row]));
 
   return rules.flatMap((rule): RunnableRule[] => {
     const wallet = rule.walletId ? walletById.get(rule.walletId) : undefined;
@@ -137,25 +139,6 @@ export async function findAutomaticExecution(
     )
     .limit(1);
   return row;
-}
-
-/**
- * True when Run Now ran after `at`: it used all unallocated salary, so money received before
- * then was already split. (An automatic run only uses its own pay-in.)
- */
-export async function hasManualRunSince(db: Executor, userId: string, at: Date): Promise<boolean> {
-  const [row] = await db
-    .select({ id: splitExecutions.id })
-    .from(splitExecutions)
-    .where(
-      and(
-        eq(splitExecutions.userId, userId),
-        eq(splitExecutions.trigger, 'manual'),
-        gt(splitExecutions.createdAt, at),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
 }
 
 export async function findExecutionByIdempotencyKey(
@@ -296,4 +279,35 @@ export async function updateExecution(
   changes: Pick<SplitExecution, 'status' | 'completedAt'>,
 ): Promise<void> {
   await db.update(splitExecutions).set(changes).where(eq(splitExecutions.id, id));
+}
+
+/** Claims one pay-in for its automatic split. False when a split already took it into account. */
+export async function claimSalaryReceipt(
+  db: Executor,
+  userId: string,
+  salaryReceiptId: string,
+): Promise<boolean> {
+  const claimed = await db
+    .insert(salaryReceiptSplits)
+    .values({ salaryReceiptId, userId })
+    .onConflictDoNothing()
+    .returning({ id: salaryReceiptSplits.salaryReceiptId });
+  return claimed.length > 0;
+}
+
+/** Claims every pay-in of the user not yet claimed: Run Now splits all of their money. */
+export async function claimUnsplitSalaryReceipts(db: Executor, userId: string): Promise<void> {
+  await db
+    .insert(salaryReceiptSplits)
+    .select(
+      db
+        .select({
+          salaryReceiptId: salaryReceipts.id,
+          userId: salaryReceipts.userId,
+          createdAt: sql<Date>`now()`.as('created_at'),
+        })
+        .from(salaryReceipts)
+        .where(eq(salaryReceipts.userId, userId)),
+    )
+    .onConflictDoNothing();
 }

@@ -11,6 +11,7 @@ import {
   createLedgerAccount,
   findLedgerTransactionId,
   getLedgerAccountBalance,
+  getLedgerTransaction,
   getLedgerAccountBalances,
   insertLedgerPosting,
 } from '../ledger/ledger.repository.js';
@@ -203,7 +204,20 @@ export function createWalletsService(deps: {
           throw new Error(`Wallet in ${wallet.currency} for a ${salary.currency} salary account`);
         }
         const reference = `wallet_withdrawal:${wallet.id}:${input.idempotencyKey}`;
-        if (await findLedgerTransactionId(tx, reference)) return;
+        const earlierId = await findLedgerTransactionId(tx, reference);
+        if (earlierId) {
+          // A retry is answered as done; the same key with another amount is a mistake.
+          const earlier = await getLedgerTransaction(tx, earlierId);
+          const moved = earlier.lines.find((line) => line.accountId === wallet.ledgerAccountId);
+          if (moved?.amountMinor !== input.amountMinor) {
+            throw new AppError(
+              'CONFLICT',
+              409,
+              'This move was already made with another amount. Start a new move instead.',
+            );
+          }
+          return;
+        }
 
         const balance = walletBalance(await getLedgerAccountBalance(tx, wallet.ledgerAccountId));
         if (input.amountMinor > balance) {

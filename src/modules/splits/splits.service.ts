@@ -23,16 +23,17 @@ import {
   findSalaryReceiptById,
 } from '../salary-accounts/salary-accounts.repository.js';
 import {
+  claimSalaryReceipt,
+  claimUnsplitSalaryReceipts,
   findAutomaticExecution,
   findExecution,
   findExecutionByIdempotencyKey,
-  hasManualRunSince,
   insertSplitAllocation,
   insertSplitExecution,
   insertTransfer,
   listAllocations,
   listExecutions,
-  lockRunnableRules,
+  findRunnableRules,
   type RunnableRule,
 } from './splits.repository.js';
 import type {
@@ -224,13 +225,14 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
         if (await findAutomaticExecution(tx, receipt.userId, payCycle)) {
           return 'pay cycle already split';
         }
-        if (await hasManualRunSince(tx, receipt.userId, receipt.createdAt)) {
+        // Claimed under the lock: a Run Now that took this pay-in's money got here first.
+        if (!(await claimSalaryReceipt(tx, receipt.userId, receipt.id))) {
           return 'already split by Run Now';
         }
         const balance = await unallocatedSalary(tx, salary);
         const available = balance < receipt.amountMinor ? balance : receipt.amountMinor;
         if (available <= 0n) return 'nothing to split';
-        const rules = await lockRunnableRules(tx, receipt.userId);
+        const rules = await findRunnableRules(tx, receipt.userId, { lock: true });
         if (rules.length === 0) return 'no active rules';
 
         const plan = planSplit({
@@ -273,7 +275,7 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
       // A short read; the run itself checks everything again under the salary account lock.
       const [available, rules] = await db.transaction(async (tx) => [
         await unallocatedSalary(tx, salary),
-        await lockRunnableRules(tx, userId),
+        await findRunnableRules(tx, userId, { lock: false }),
       ]);
       const money = (amountMinor: bigint) => ({
         amountMinor: amountMinor.toString(),
@@ -333,7 +335,7 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
             'There is no unallocated salary to split. Run Now works on salary that has arrived and not been split.',
           );
         }
-        const rules = await lockRunnableRules(tx, userId);
+        const rules = await findRunnableRules(tx, userId, { lock: true });
         if (rules.length === 0) {
           throw new AppError(
             'NO_ACTIVE_RULES',
@@ -341,6 +343,8 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
             'You have no active split rules. Activate a rule, then run the split.',
           );
         }
+        // Their money is in this run: a late automatic job for any of them must not split it again.
+        await claimUnsplitSalaryReceipts(tx, userId);
         const plan = planSplit({
           baseMinor: available,
           availableMinor: available,

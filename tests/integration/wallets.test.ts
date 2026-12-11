@@ -142,6 +142,12 @@ describe('wallets', () => {
       idempotencyKey: key,
     });
     expect(repeated.body.balance.amountMinor).toBe('1500000');
+    const reusedKey = await client.withdraw(wallet.id, {
+      amountMinor: '500000',
+      idempotencyKey: key,
+    });
+    expect(reusedKey.status).toBe(409);
+    expect(reusedKey.body.error.code).toBe('CONFLICT');
 
     const salary = await request(ctx.app)
       .get('/v1/salary-account')

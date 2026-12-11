@@ -57,6 +57,13 @@
       "when": 1797021370687,
       "tag": "0007_split_executions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797023252401,
+      "tag": "0008_salary_receipt_splits",
+      "breakpoints": true
     }
   ]
 }

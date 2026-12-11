@@ -196,3 +196,18 @@ export type SplitAllocation = typeof splitAllocations.$inferSelect;
 export type SplitAllocationStatus = (typeof splitAllocationStatus.enumValues)[number];
 export type Transfer = typeof transfers.$inferSelect;
 export type TransferStatus = (typeof transferStatus.enumValues)[number];
+
+/**
+ * Pay-ins a split has already taken into account (insert-only, like the receipts). The automatic
+ * split of a pay-in claims its row first; Run Now claims every unclaimed pay-in whose money it
+ * splits. A late automatic job whose pay-in is already claimed does nothing.
+ */
+export const salaryReceiptSplits = pgTable('salary_receipt_splits', {
+  salaryReceiptId: uuid('salary_receipt_id')
+    .primaryKey()
+    .references(() => salaryReceipts.id, { onDelete: 'restrict' }),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: createdAt(),
+});

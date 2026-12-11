@@ -33,6 +33,7 @@ const TABLES = [
   'split_rules',
   'wallets',
   'beneficiaries',
+  'salary_receipt_splits',
   'salary_receipts',
   'salary_accounts',
   'provider_events',

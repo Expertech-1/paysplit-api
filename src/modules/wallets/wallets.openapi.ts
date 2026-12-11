@@ -73,7 +73,7 @@ export const walletsPaths: ZodOpenApiPathsObject = {
       tags,
       summary: 'Move money from the wallet back to the salary account (FR-11)',
       description:
-        'KYC approved only (403 KYC_REQUIRED); 409 SALARY_ACCOUNT_REQUIRED without a salary account; 400 when the amount is above the balance. Repeating an idempotencyKey moves nothing more.',
+        'KYC approved only (403 KYC_REQUIRED); 409 SALARY_ACCOUNT_REQUIRED without a salary account; 400 when the amount is above the balance. Repeating an idempotencyKey moves nothing more; reusing it with another amount is 409 CONFLICT.',
       security: bearerAuth,
       requestParams: { path: pathParams },
       requestBody: jsonBody(withdrawFromWalletBody),

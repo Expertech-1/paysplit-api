@@ -28,6 +28,7 @@ const SIGNATURE_TOLERANCE_SECONDS = 300;
 const envelope = z.object({
   status: z.boolean(),
   message: z.string().optional(),
+  code: z.string().optional(),
   data: z.unknown().optional(),
   meta: z.unknown().optional(),
 });
@@ -155,7 +156,7 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
     if (!response.ok || !parsed.data.status) {
       throw new PaymentRejectedError(
         message ?? `Paystack refused the request (${response.status})`,
-        { httpStatus: response.status },
+        { httpStatus: response.status, providerCode: parsed.data.code },
       );
     }
     return parsed.data;
@@ -294,7 +295,13 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
         );
         return toTransferResult(found, transferState(found.status));
       } catch (error) {
-        if (error instanceof PaymentRejectedError && error.httpStatus === 404) return null;
+        // Paystack answers "not found" with a 404 or a 400 coded not_found.
+        if (
+          error instanceof PaymentRejectedError &&
+          (error.httpStatus === 404 || error.providerCode === 'not_found')
+        ) {
+          return null;
+        }
         throw error;
       }
     },
