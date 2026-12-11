@@ -119,10 +119,15 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
     return result.data;
   }
 
+  /** The configuration picks the scheme: with a signing secret only the timestamped header counts. */
   function hasValidSignature(rawBody: Buffer, headers: Record<string, string | undefined>) {
-    const timestamped = headers['paystack-signature'];
-    if (config.webhookSigningSecret && timestamped) {
-      return verifyTimestampedSignature(timestamped, rawBody, config.webhookSigningSecret, now());
+    const { webhookSigningSecret } = config;
+    if (webhookSigningSecret) {
+      const timestamped = headers['paystack-signature'];
+      return (
+        timestamped !== undefined &&
+        verifyTimestampedSignature(timestamped, rawBody, webhookSigningSecret, now())
+      );
     }
     const legacy = headers['x-paystack-signature'];
     return legacy !== undefined && safeEqualHex(legacy, hmacSha512(config.secretKey, rawBody));

@@ -19,12 +19,16 @@ const SECRET_KEY = 'sk_test_unit';
 const SIGNING_SECRET = 'whsec_unit';
 const NOW = new Date('2026-12-11T12:00:00Z');
 
-const provider = createPaystackPaymentProvider({
+const config = {
   baseUrl: 'https://api.paystack.co',
   secretKey: SECRET_KEY,
-  webhookSigningSecret: SIGNING_SECRET,
   preferredBank: 'test-bank',
   now: () => NOW,
+};
+const provider = createPaystackPaymentProvider(config);
+const signedProvider = createPaystackPaymentProvider({
+  ...config,
+  webhookSigningSecret: SIGNING_SECRET,
 });
 
 const holder = {
@@ -175,7 +179,7 @@ describe('Paystack webhook signatures', () => {
   });
 
   it('accepts the timestamped header when any v1 signature matches', () => {
-    const webhook = provider.verifyWebhook(raw, { 'paystack-signature': timestamped(NOW) });
+    const webhook = signedProvider.verifyWebhook(raw, { 'paystack-signature': timestamped(NOW) });
     expect(webhook.eventType).toBe('charge.success');
   });
 
@@ -184,6 +188,14 @@ describe('Paystack webhook signatures', () => {
     ['a legacy signature from another key', { 'x-paystack-signature': legacy(body, 'sk_test_x') }],
     ['a legacy signature of another body', { 'x-paystack-signature': legacy(`${body} `) }],
     ['a short legacy signature', { 'x-paystack-signature': 'abc' }],
+    ['a timestamped header without a signing secret', { 'paystack-signature': timestamped(NOW) }],
+  ])('without a signing secret rejects %s', (_name, headers: Record<string, string>) => {
+    expect(() => provider.verifyWebhook(raw, headers)).toThrow(InvalidWebhookSignatureError);
+  });
+
+  it.each([
+    ['no signature', {}],
+    ['only a valid legacy signature', { 'x-paystack-signature': legacy(body) }],
     [
       'a timestamped signature from another secret',
       { 'paystack-signature': timestamped(NOW, 'whsec_x') },
@@ -192,8 +204,8 @@ describe('Paystack webhook signatures', () => {
       'a replayed timestamped signature',
       { 'paystack-signature': timestamped(new Date(NOW.getTime() - 301_000)) },
     ],
-  ])('rejects %s', (_name, headers: Record<string, string>) => {
-    expect(() => provider.verifyWebhook(raw, headers)).toThrow(InvalidWebhookSignatureError);
+  ])('with a signing secret rejects %s', (_name, headers: Record<string, string>) => {
+    expect(() => signedProvider.verifyWebhook(raw, headers)).toThrow(InvalidWebhookSignatureError);
   });
 
   it('keys events without an id on the body hash', () => {

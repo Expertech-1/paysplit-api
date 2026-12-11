@@ -109,8 +109,9 @@ a build that includes KYC: the API refuses to start in production without it. Sa
 2. On the same page set the **Test Webhook URL** to
    `https://<service>.onrender.com/webhooks/paystack` and save.
 3. Optional: if the dashboard offers a **webhook signing secret** (`whsec_...`), generate it and
-   set `PAYSTACK_WEBHOOK_SECRET`. Until then the API checks the `x-paystack-signature` header,
-   which Paystack signs with the secret key.
+   set `PAYSTACK_WEBHOOK_SECRET`. The API then accepts only the timestamped `Paystack-Signature`
+   header. Without it the API checks the `x-paystack-signature` header, which Paystack signs
+   with the secret key.
 4. Test mode opens accounts at Paystack's `test-bank` (`PAYSTACK_DVA_BANK`). To pay a salary in,
    send a transfer to the account number shown in PaySplit from Paystack's demo bank,
    https://demobank.paystackintegrations.com/ (test account and PIN are in Paystack's "Test
