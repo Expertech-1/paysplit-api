@@ -47,5 +47,9 @@ services:
         sync: false
       - key: PREMBLY_API_KEY
         sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_WEBHOOK_SECRET
+        sync: false
       - key: SENTRY_DSN
         sync: false

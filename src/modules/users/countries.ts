@@ -13,6 +13,8 @@ interface CountryRules {
   normalizePhone(input: string): string | null;
   /** Identity numbers accepted for KYC; the user picks one. */
   identityNumberTypes: readonly IdentityNumberType[];
+  /** ISO 4217 currency of salary accounts in this country. */
+  currency: string;
 }
 
 // Nigerian mobile numbers: 0 or +234 (people often keep the 0 after it), then 7, 8 or 9,
@@ -26,5 +28,6 @@ export const COUNTRIES: Record<CountryCode, CountryRules> = {
       return match ? `+234${match[1]}` : null;
     },
     identityNumberTypes: ['bvn', 'nin'],
+    currency: 'NGN',
   },
 };

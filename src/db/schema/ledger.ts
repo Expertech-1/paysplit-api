@@ -44,6 +44,13 @@ export const ledgerAccounts = pgTable(
   },
   (table) => [
     index('ledger_accounts_user_id_idx').on(table.userId),
+    // One salary account per user and currency; one of each platform account per currency.
+    uniqueIndex('ledger_accounts_user_salary_key')
+      .on(table.userId, table.currency)
+      .where(sql`${table.kind} = 'salary'`),
+    uniqueIndex('ledger_accounts_platform_key')
+      .on(table.kind, table.currency)
+      .where(sql`${table.userId} is null`),
     check('ledger_accounts_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
   ],
 );

@@ -76,6 +76,16 @@ const envSchema = z
     // Older Prembly accounts also issue an app id; current dashboards show only the keys.
     PREMBLY_APP_ID: z.string().min(1).optional(),
 
+    // Paystack: salary accounts (dedicated virtual accounts), pay-ins and webhooks. Test keys
+    // (sk_test_...) use the sandbox; the key decides the environment.
+    PAYSTACK_BASE_URL: z.url({ protocol: /^https$/ }).default('https://api.paystack.co'),
+    PAYSTACK_SECRET_KEY: z.string().startsWith('sk_').optional(),
+    // Optional `whsec_` secret for the timestamped Paystack-Signature header.
+    PAYSTACK_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+    // Bank for dedicated accounts: test-bank in test mode; wema-bank or titan-paystack live.
+    PAYSTACK_DVA_BANK: z.string().min(1).default('test-bank'),
+    RATE_LIMIT_WEBHOOKS_PER_IP: z.coerce.number().int().positive().default(600),
+
     SENTRY_DSN: z.url().optional(),
   })
   .superRefine((env, ctx) => {
@@ -87,6 +97,7 @@ const envSchema = z
       'DATABASE_CA_CERT',
       'PROXY_SHARED_SECRET',
       'PREMBLY_API_KEY',
+      'PAYSTACK_SECRET_KEY',
     ] as const) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });

@@ -3,11 +3,14 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeEach } from 'vitest';
 import { createVerificationRouter } from '../../src/adapters/router.js';
-import { createApp } from '../../src/app.js';
+import { createApp, createServices, type AppServices } from '../../src/app.js';
 import { createDatabase, type Database } from '../../src/db/client.js';
 import { outboxMessages } from '../../src/db/schema/index.js';
 import { createAccessTokenSigner } from '../../src/lib/access-tokens.js';
+import { createOutboxWorker } from '../../src/jobs/outbox-worker.js';
+import { createPaymentOutboxHandlers } from '../../src/jobs/payment-handlers.js';
 import { createLogger } from '../../src/lib/logger.js';
+import { FakePaymentProvider } from './fake-payment-provider.js';
 import { FakeVerificationProvider } from './fake-verification-provider.js';
 import { testEnv } from './test-env.js';
 
@@ -16,9 +19,17 @@ export interface TestContext {
   db: Database;
   /** The Nigerian KYC provider; script its answers per test. */
   verification: FakeVerificationProvider;
+  /** The Nigerian payment provider; script its answers per test. */
+  payments: FakePaymentProvider;
+  services: AppServices;
+  /** Runs queued payment work (account opening, webhooks) until none is due. */
+  runPaymentJobs(): Promise<void>;
 }
 
 const TABLES = [
+  'salary_receipts',
+  'salary_accounts',
+  'provider_events',
   'ledger_entries',
   'ledger_transactions',
   'ledger_accounts',
@@ -39,14 +50,34 @@ export function useTestApp(overrides: NodeJS.ProcessEnv = {}): TestContext {
   const { db, pool } = createDatabase(env);
   const verification = new FakeVerificationProvider();
   const verificationRouter = createVerificationRouter({ NG: verification });
-  const context = { db, verification } as TestContext;
+  const payments = new FakePaymentProvider();
+  const logger = createLogger(env);
+  const context = { db, verification, payments } as TestContext;
+  context.runPaymentJobs = async () => {
+    const worker = createOutboxWorker({
+      db,
+      logger,
+      // Postgres stamps available_at with microseconds; run a second ahead so it is due.
+      now: () => new Date(Date.now() + 1_000),
+      handlers: createPaymentOutboxHandlers({
+        db,
+        logger,
+        provider: payments,
+        salaryAccountService: context.services.salaryAccountService,
+      }),
+    });
+    while ((await worker.runOnce()) > 0);
+  };
 
   beforeEach(async () => {
     await db.execute(sql.raw(`TRUNCATE ${TABLES.join(', ')} RESTART IDENTITY CASCADE`));
     // A fresh app per test also resets the in-memory rate limit counters.
     const signer = await createAccessTokenSigner(env);
     verification.reset();
-    context.app = createApp({ env, db, logger: createLogger(env), signer, verificationRouter });
+    payments.reset();
+    const deps = { env, db, logger, signer, verificationRouter, paymentProvider: payments };
+    context.services = createServices(deps);
+    context.app = createApp(deps, context.services);
   });
 
   afterAll(async () => {
@@ -105,4 +136,32 @@ export async function login(context: TestContext, user = newUser()): Promise<Log
     .send({ email: user.email, password: user.password })
     .expect(200);
   return response.body as LoginResult;
+}
+
+const JPEG_BASE64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]).toString('base64');
+
+/** Registers, verifies, sets a Nigerian profile and passes KYC; returns the access token. */
+export async function signUpWithApprovedKyc(
+  context: TestContext,
+  user = newUser(),
+): Promise<string> {
+  await registerAndVerify(context, user);
+  const { accessToken } = await login(context, user);
+  const auth = { Authorization: `Bearer ${accessToken}` };
+  await request(context.app)
+    .put('/v1/me/profile')
+    .set(auth)
+    .send({ country: 'NG', phoneNumber: '08031234567' })
+    .expect(200);
+  await request(context.app)
+    .post('/v1/kyc/identity')
+    .set(auth)
+    .send({ idType: 'bvn', idNumber: '54651333604' })
+    .expect(200);
+  await request(context.app)
+    .post('/v1/kyc/liveness')
+    .set(auth)
+    .send({ selfie: `data:image/jpeg;base64,${JPEG_BASE64}` })
+    .expect(200);
+  return accessToken;
 }

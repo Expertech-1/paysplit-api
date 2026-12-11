@@ -64,20 +64,22 @@ Create an API key with sending access. Until you verify a domain, Resend only de
 
 1. **New > Blueprint**, pick `Expertech-1/paysplit-api`. Render reads `render.yaml` and asks for:
 
-   | Key                   | Value                                                    |
-   | --------------------- | -------------------------------------------------------- |
-   | `DATABASE_URL`        | the API URL (`paysplit_api.<ref>`)                       |
-   | `DATABASE_CA_CERT`    | the CA certificate contents                              |
-   | `WEB_APP_URL`         | the Vercel URL, e.g. `https://paysplit-web.vercel.app`   |
-   | `JWT_PRIVATE_KEY`     | from `pnpm keys:generate`                                |
-   | `JWT_PUBLIC_KEY`      | from `pnpm keys:generate`                                |
-   | `JWT_KEY_ID`          | from `pnpm keys:generate`                                |
-   | `RESEND_API_KEY`      | the Resend key                                           |
-   | `EMAIL_FROM`          | `PaySplit <onboarding@resend.dev>`                       |
-   | `PROXY_SHARED_SECRET` | `openssl rand -hex 32`; set the same value on Vercel     |
-   | `PREMBLY_API_KEY`     | Prembly sandbox secret key (see below)                   |
-   | `PREMBLY_APP_ID`      | optional; only if your Prembly dashboard shows an app id |
-   | `SENTRY_DSN`          | optional; leave empty                                    |
+   | Key                       | Value                                                    |
+   | ------------------------- | -------------------------------------------------------- |
+   | `DATABASE_URL`            | the API URL (`paysplit_api.<ref>`)                       |
+   | `DATABASE_CA_CERT`        | the CA certificate contents                              |
+   | `WEB_APP_URL`             | the Vercel URL, e.g. `https://paysplit-web.vercel.app`   |
+   | `JWT_PRIVATE_KEY`         | from `pnpm keys:generate`                                |
+   | `JWT_PUBLIC_KEY`          | from `pnpm keys:generate`                                |
+   | `JWT_KEY_ID`              | from `pnpm keys:generate`                                |
+   | `RESEND_API_KEY`          | the Resend key                                           |
+   | `EMAIL_FROM`              | `PaySplit <onboarding@resend.dev>`                       |
+   | `PROXY_SHARED_SECRET`     | `openssl rand -hex 32`; set the same value on Vercel     |
+   | `PREMBLY_API_KEY`         | Prembly sandbox secret key (see below)                   |
+   | `PREMBLY_APP_ID`          | optional; only if your Prembly dashboard shows an app id |
+   | `PAYSTACK_SECRET_KEY`     | Paystack **test** secret key, `sk_test_...` (see below)  |
+   | `PAYSTACK_WEBHOOK_SECRET` | optional; Paystack `whsec_...` signing secret            |
+   | `SENTRY_DSN`              | optional; leave empty                                    |
 
    If the Vercel URL is not known yet, enter a placeholder such as `https://example.com` and
    change it once Vercel gives you the URL (the API refuses to start without a valid https URL).
@@ -97,6 +99,26 @@ In the Prembly dashboard, open **Integrations > API library**, switch the enviro
 browser widget, which PaySplit does not use. Older accounts also show an **app id**; set it as
 `PREMBLY_APP_ID` only if yours does. Add the key on Render under **Environment** before deploying
 a build that includes KYC: the API refuses to start in production without it. Sandbox test BVN: `54651333604`.
+
+### 8. Paystack (salary accounts and pay-ins)
+
+1. In the Paystack dashboard, stay in **Test mode** and open **Settings > API Keys & Webhooks**.
+   Copy the **Test Secret Key** (`sk_test_...`) into `PAYSTACK_SECRET_KEY` on Render. Add it
+   before deploying a build that includes payments: the API refuses to start in production
+   without it.
+2. On the same page set the **Test Webhook URL** to
+   `https://<service>.onrender.com/webhooks/paystack` and save.
+3. Optional: if the dashboard offers a **webhook signing secret** (`whsec_...`), generate it and
+   set `PAYSTACK_WEBHOOK_SECRET`. Until then the API checks the `x-paystack-signature` header,
+   which Paystack signs with the secret key.
+4. Test mode opens accounts at Paystack's `test-bank` (`PAYSTACK_DVA_BANK`). To pay a salary in,
+   send a transfer to the account number shown in PaySplit from Paystack's demo bank,
+   https://demobank.paystackintegrations.com/ (test account and PIN are in Paystack's "Test
+   payments" docs). The webhook credits the salary account within seconds.
+
+Dedicated accounts must be enabled on the Paystack business. If opening an account fails with
+a message about customer validation, the business category needs identity validation; the
+failure reason is stored on `salary_accounts.failure_reason`.
 
 ## Later changes
 

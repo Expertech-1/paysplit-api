@@ -17,7 +17,11 @@ export type AuditAction =
   | 'kyc.identity_verified'
   | 'kyc.identity_failed'
   | 'kyc.liveness_failed'
-  | 'kyc.approved';
+  | 'kyc.approved'
+  | 'salary_account.requested'
+  | 'salary_account.activated'
+  | 'salary_account.failed'
+  | 'salary.received';
 
 export interface AuditEvent {
   action: AuditAction;

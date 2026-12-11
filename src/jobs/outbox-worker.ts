@@ -38,7 +38,8 @@ export function retryDelayMs(attempt: number): number {
 }
 
 /**
- * Polls the outbox and runs each message's handler. Delivery is at least once: handlers must be
+ * Polls the outbox and runs each message's handler. Only topics with a handler are claimed, so
+ * work for a provider that is not configured waits in the outbox instead of failing. Delivery is at least once: handlers must be
  * idempotent and receive the message id to use as their idempotency key.
  */
 export function createOutboxWorker({
@@ -84,6 +85,7 @@ export function createOutboxWorker({
   // message's outcome is saved on its own.
   async function runOnce(): Promise<number> {
     const messages = await claimDueOutboxMessages(db, {
+      topics: Object.keys(handlers),
       limit: batchSize,
       now: now(),
       leaseMs: CLAIM_LEASE_MS,

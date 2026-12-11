@@ -45,3 +45,21 @@ export function jsonBody(schema: z.ZodType) {
 export function jsonResponse(description: string, schema: z.ZodType) {
   return { description, content: { 'application/json': { schema } } };
 }
+
+/** Money on the wire: integer minor units (kobo) as a string, so no client parses it as a float. */
+export const moneySchema = z
+  .object({
+    amountMinor: z
+      .string()
+      .regex(/^-?\d+$/)
+      .meta({ examples: ['25000000'] }),
+    currency: z
+      .string()
+      .length(3)
+      .meta({ examples: ['NGN'] }),
+  })
+  .meta({ id: 'Money' });
+
+export function toMoney(amountMinor: bigint, currency: string): z.infer<typeof moneySchema> {
+  return { amountMinor: amountMinor.toString(), currency };
+}

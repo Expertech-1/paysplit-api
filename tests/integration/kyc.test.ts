@@ -2,10 +2,7 @@ import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { auditEvents, kycVerifications, outboxMessages, users } from '../../src/db/schema/index.js';
-import { createKycService } from '../../src/modules/kyc/kyc.service.js';
-import { createVerificationRouter } from '../../src/adapters/router.js';
-import { createLogger } from '../../src/lib/logger.js';
-import { testEnv } from '../support/test-env.js';
+import { assertKycApproved } from '../../src/modules/kyc/kyc.service.js';
 import {
   login,
   newUser,
@@ -297,14 +294,6 @@ describe('KYC rules', () => {
 });
 
 describe('financial eligibility (FR-06)', () => {
-  const env = testEnv();
-  const kycService = () =>
-    createKycService({
-      db: ctx.db,
-      router: createVerificationRouter({ NG: ctx.verification }),
-      logger: createLogger(env),
-      webAppUrl: env.WEB_APP_URL,
-    });
   async function userId(): Promise<string> {
     const [user] = await ctx.db
       .select({ id: users.id })
@@ -316,15 +305,15 @@ describe('financial eligibility (FR-06)', () => {
 
   it('blocks a user until KYC is approved', async () => {
     const client = await withProfile();
-    await expect(kycService().assertApproved(ctx.db, await userId())).rejects.toMatchObject({
+    await expect(assertKycApproved(ctx.db, await userId())).rejects.toMatchObject({
       code: 'KYC_REQUIRED',
       status: 403,
     });
     await client.identity().expect(200);
-    await expect(kycService().assertApproved(ctx.db, await userId())).rejects.toMatchObject({
+    await expect(assertKycApproved(ctx.db, await userId())).rejects.toMatchObject({
       code: 'KYC_REQUIRED',
     });
     await client.liveness().expect(200);
-    await expect(kycService().assertApproved(ctx.db, await userId())).resolves.toBeUndefined();
+    await expect(assertKycApproved(ctx.db, await userId())).resolves.toBeUndefined();
   });
 });

@@ -1,0 +1,15 @@
+{
+  "status": true,
+  "message": "Customer created",
+  "data": {
+    "email": "ada@example.com",
+    "integration": 100032,
+    "domain": "test",
+    "customer_code": "CUS_xnxdt6s1zg1f4nx",
+    "id": 1173,
+    "identified": false,
+    "identifications": null,
+    "createdAt": "2026-12-11T12:00:00.000Z",
+    "updatedAt": "2026-12-11T12:00:00.000Z"
+  }
+}

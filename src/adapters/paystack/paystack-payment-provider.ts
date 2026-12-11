@@ -1,0 +1,283 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import {
+  InvalidWebhookSignatureError,
+  PaymentRejectedError,
+  PaymentUnavailableError,
+  type CollectionAccount,
+  type PaymentEvent,
+  type PaymentProvider,
+  type VerifiedWebhook,
+} from '../../ports/payment-provider.js';
+
+export interface PaystackConfig {
+  baseUrl: string;
+  secretKey: string;
+  /** `whsec_` secret for the timestamped Paystack-Signature header, when one is generated. */
+  webhookSigningSecret?: string | undefined;
+  /** DVA bank: `test-bank` with test keys; `wema-bank` or `titan-paystack` live. */
+  preferredBank: string;
+  now?: () => Date;
+}
+
+const REQUEST_TIMEOUT_MS = 20_000;
+/** Paystack-Signature timestamps older or newer than this are replays. */
+const SIGNATURE_TOLERANCE_SECONDS = 300;
+
+const envelope = z.object({
+  status: z.boolean(),
+  message: z.string().optional(),
+  data: z.unknown().optional(),
+});
+
+const customer = z.object({ id: z.number().int(), customer_code: z.string().min(1) });
+
+const dedicatedAccount = z.object({
+  id: z.union([z.number().int(), z.string()]),
+  account_number: z.string().min(1),
+  account_name: z.string().min(1),
+  currency: z.string().length(3),
+  active: z.boolean().optional(),
+  bank: z.object({ name: z.string().min(1) }),
+});
+
+/** An accepted request whose account comes later (by webhook): no account number yet. */
+const pendingDedicatedAccount = z.object({ account_number: z.null().optional() }).nullish();
+
+const webhookBody = z.object({
+  event: z.string().min(1),
+  data: z.record(z.string(), z.unknown()),
+});
+
+const customerRef = z.object({ customer_code: z.string().min(1) });
+
+const chargeSuccess = z.object({
+  reference: z.string().min(1),
+  status: z.string(),
+  channel: z.string().nullish(),
+  amount: z.number().int().positive(),
+  fees: z.number().int().nonnegative().nullish(),
+  currency: z.string().length(3),
+  paid_at: z.iso.datetime({ offset: true }),
+  customer: customerRef,
+  authorization: z
+    .object({
+      sender_name: z.string().nullish(),
+      sender_bank: z.string().nullish(),
+      narration: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+const assignSuccess = z.object({ customer: customerRef, dedicated_account: dedicatedAccount });
+
+const assignFailed = z.object({
+  customer: customerRef,
+  identification: z.object({ reason: z.string().nullish() }).nullish(),
+});
+
+/** Paystack (https://paystack.com/docs/api): dedicated virtual accounts and webhooks. */
+export function createPaystackPaymentProvider(config: PaystackConfig): PaymentProvider {
+  const now = config.now ?? (() => new Date());
+
+  async function call(method: 'GET' | 'POST', path: string, body?: object): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, config.baseUrl), {
+        method,
+        headers: {
+          Authorization: `Bearer ${config.secretKey}`,
+          Accept: 'application/json',
+          ...(body && { 'Content-Type': 'application/json' }),
+        },
+        ...(body && { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new PaymentUnavailableError(`Paystack ${method} ${path} failed`, { cause: error });
+    }
+    const parsed = envelope.safeParse(await response.json().catch(() => null));
+    const message = parsed.success ? parsed.data.message : undefined;
+    // Bad keys (401/403), throttling (429) and outages (5xx) are on our side or temporary.
+    if (response.status >= 500 || [401, 403, 429].includes(response.status) || !parsed.success) {
+      throw new PaymentUnavailableError(
+        `Paystack ${method} ${path} answered HTTP ${response.status}${message ? `: ${message}` : ''}`,
+      );
+    }
+    if (!response.ok || !parsed.data.status) {
+      throw new PaymentRejectedError(
+        message ?? `Paystack refused the request (${response.status})`,
+      );
+    }
+    return parsed.data.data;
+  }
+
+  function read<T extends z.ZodType>(schema: T, value: unknown, what: string): z.output<T> {
+    const result = schema.safeParse(value);
+    if (!result.success)
+      throw new PaymentUnavailableError(`Paystack returned an unreadable ${what}`);
+    return result.data;
+  }
+
+  function hasValidSignature(rawBody: Buffer, headers: Record<string, string | undefined>) {
+    const timestamped = headers['paystack-signature'];
+    if (config.webhookSigningSecret && timestamped) {
+      return verifyTimestampedSignature(timestamped, rawBody, config.webhookSigningSecret, now());
+    }
+    const legacy = headers['x-paystack-signature'];
+    return legacy !== undefined && safeEqualHex(legacy, hmacSha512(config.secretKey, rawBody));
+  }
+
+  return {
+    name: 'paystack',
+
+    async openCollectionAccount(holder) {
+      const created = read(
+        customer,
+        await call('POST', '/customer', {
+          email: holder.email,
+          first_name: holder.firstName,
+          last_name: holder.lastName,
+          phone: holder.phoneNumber,
+        }),
+        'customer',
+      );
+      const customerReference = created.customer_code;
+
+      const existing = read(
+        z.array(dedicatedAccount),
+        await call('GET', `/dedicated_account?active=true&customer=${created.id}`),
+        'dedicated account list',
+      );
+      const [current] = existing;
+      if (current) return { status: 'active', customerReference, account: toAccount(current) };
+
+      const assigned = await call('POST', '/dedicated_account', {
+        customer: customerReference,
+        preferred_bank: config.preferredBank,
+      });
+      const account = dedicatedAccount.safeParse(assigned);
+      if (account.success) {
+        return { status: 'active', customerReference, account: toAccount(account.data) };
+      }
+      read(pendingDedicatedAccount, assigned, 'dedicated account');
+      return { status: 'pending', customerReference };
+    },
+
+    verifyWebhook(rawBody, headers) {
+      if (!hasValidSignature(rawBody, headers)) throw new InvalidWebhookSignatureError();
+      let json: unknown;
+      try {
+        json = JSON.parse(rawBody.toString('utf8'));
+      } catch {
+        throw new InvalidWebhookSignatureError('Signed webhook body is not JSON');
+      }
+      const body = webhookBody.safeParse(json);
+      if (!body.success) throw new InvalidWebhookSignatureError('Signed webhook has no event');
+      return {
+        eventKey: webhookEventKey(body.data.event, body.data.data, rawBody),
+        eventType: body.data.event,
+        payload: body.data.data,
+      };
+    },
+
+    toPaymentEvent({ eventType, payload }) {
+      return toPaymentEvent(eventType, payload);
+    },
+  };
+}
+
+function toAccount(account: z.output<typeof dedicatedAccount>): CollectionAccount {
+  return {
+    providerAccountId: String(account.id),
+    accountNumber: account.account_number,
+    accountName: account.account_name,
+    bankName: account.bank.name,
+    currency: account.currency,
+  };
+}
+
+/** Maps a verified webhook onto what PaySplit acts on. Throws if a known event is malformed. */
+export function toPaymentEvent(
+  eventType: VerifiedWebhook['eventType'],
+  payload: VerifiedWebhook['payload'],
+): PaymentEvent {
+  switch (eventType) {
+    case 'charge.success': {
+      const charge = chargeSuccess.parse(payload);
+      if (charge.channel !== 'dedicated_nuban') {
+        return { type: 'ignored', reason: `charge channel ${charge.channel ?? 'unknown'}` };
+      }
+      if (charge.status !== 'success') {
+        return { type: 'ignored', reason: `charge status ${charge.status}` };
+      }
+      return {
+        type: 'pay_in.succeeded',
+        customerReference: charge.customer.customer_code,
+        reference: charge.reference,
+        amountMinor: BigInt(charge.amount),
+        feeMinor: BigInt(charge.fees ?? 0),
+        currency: charge.currency,
+        paidAt: new Date(charge.paid_at),
+        senderName: charge.authorization?.sender_name ?? null,
+        senderBank: charge.authorization?.sender_bank ?? null,
+        narration: charge.authorization?.narration ?? null,
+      };
+    }
+    case 'dedicatedaccount.assign.success': {
+      const event = assignSuccess.parse(payload);
+      return {
+        type: 'collection_account.assigned',
+        customerReference: event.customer.customer_code,
+        account: toAccount(event.dedicated_account),
+      };
+    }
+    case 'dedicatedaccount.assign.failed': {
+      const event = assignFailed.parse(payload);
+      return {
+        type: 'collection_account.failed',
+        customerReference: event.customer.customer_code,
+        reason: event.identification?.reason ?? 'The provider could not assign an account.',
+      };
+    }
+    default:
+      return { type: 'ignored', reason: `event ${eventType}` };
+  }
+}
+
+/**
+ * Paystack sends no event id. Resources with an id (charges, transfers) key on event + id;
+ * anything else on the body's hash, which a retried delivery repeats exactly.
+ */
+function webhookEventKey(event: string, data: Record<string, unknown>, rawBody: Buffer): string {
+  const id = data.id;
+  if (typeof id === 'number' || (typeof id === 'string' && id !== '')) return `${event}:${id}`;
+  return `${event}:sha256:${createHash('sha256').update(rawBody).digest('hex')}`;
+}
+
+function hmacSha512(key: string, payload: Buffer | string): string {
+  return createHmac('sha512', key).update(payload).digest('hex');
+}
+
+function safeEqualHex(received: string, expected: string): boolean {
+  const a = Buffer.from(received.trim().toLowerCase(), 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** `t=<unix seconds>,v1=<key id>:<hex>[,v1=...]`, signed over `<t>.<raw body>`. */
+function verifyTimestampedSignature(
+  header: string,
+  rawBody: Buffer,
+  secret: string,
+  now: Date,
+): boolean {
+  const parts = header.split(',').map((part) => part.trim().split('='));
+  const timestamp = Number(parts.find(([name]) => name === 't')?.[1]);
+  if (!Number.isInteger(timestamp)) return false;
+  if (Math.abs(now.getTime() / 1000 - timestamp) > SIGNATURE_TOLERANCE_SECONDS) return false;
+  const expected = hmacSha512(secret, Buffer.concat([Buffer.from(`${timestamp}.`), rawBody]));
+  return parts
+    .filter(([name]) => name === 'v1')
+    .some(([, value]) => safeEqualHex(value?.split(':').at(-1) ?? '', expected));
+}
