@@ -64,3 +64,18 @@ export const moneySchema = z
 export function toMoney(amountMinor: bigint, currency: string): z.infer<typeof moneySchema> {
   return { amountMinor: amountMinor.toString(), currency };
 }
+
+/** Largest amount a user may type: ₦1 billion in kobo. Keeps values far inside bigint/numeric. */
+const MAX_INPUT_MINOR = 100_000_000_000n;
+
+/** A positive amount typed by a user: integer minor units as a string, parsed to bigint. */
+export const positiveMinorInput = z
+  .string({ error: 'Enter an amount.' })
+  .regex(/^\d{1,15}$/, { error: 'Enter a whole number of kobo.' })
+  .transform((value) => BigInt(value))
+  .refine((value) => value > 0n, { error: 'Enter an amount above zero.' })
+  .refine((value) => value <= MAX_INPUT_MINOR, { error: 'Enter a smaller amount.' })
+  .meta({
+    description: 'Integer minor units (kobo) as a string.',
+    examples: ['5000000'],
+  });

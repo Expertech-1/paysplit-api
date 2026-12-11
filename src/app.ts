@@ -27,6 +27,8 @@ import {
   createSalaryAccountService,
   type SalaryAccountService,
 } from './modules/salary-accounts/salary-accounts.service.js';
+import { createWalletsRouter } from './modules/wallets/wallets.routes.js';
+import { createWalletsService } from './modules/wallets/wallets.service.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
 import { buildOpenApiDocument } from './openapi/document.js';
@@ -85,6 +87,7 @@ export function createApp(
   });
   const banksService = createBanksService({ provider: paymentProvider, logger });
   const beneficiariesService = createBeneficiariesService({ db, banksService });
+  const walletsService = createWalletsService({ db, onRemoved: async () => {} });
   const requireAuth = createRequireAuth(authService);
   const rateLimiters = createRateLimiters(env);
   const openApiDocument = buildOpenApiDocument();
@@ -129,6 +132,7 @@ export function createApp(
     '/v1/beneficiaries',
     createBeneficiariesRouter({ beneficiariesService, requireAuth, lookupsByUser }),
   );
+  app.use('/v1/wallets', createWalletsRouter({ walletsService, requireAuth }));
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
   app.use(
     createPaystackWebhookRouter({

@@ -24,7 +24,11 @@ export type AuditAction =
   | 'salary.received'
   | 'beneficiary.created'
   | 'beneficiary.updated'
-  | 'beneficiary.deleted';
+  | 'beneficiary.deleted'
+  | 'wallet.created'
+  | 'wallet.updated'
+  | 'wallet.deleted'
+  | 'wallet.withdrawn';
 
 export interface AuditEvent {
   action: AuditAction;

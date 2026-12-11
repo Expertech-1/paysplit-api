@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor } from '../../db/client.js';
 import {
   ledgerAccounts,
@@ -87,4 +87,36 @@ export async function getLedgerAccountBalance(db: Executor, accountId: string): 
     .from(ledgerEntries)
     .where(eq(ledgerEntries.accountId, accountId));
   return BigInt(row?.balance ?? '0');
+}
+
+/** Balances of several accounts in one query (debits positive); accounts with no entries are 0. */
+export async function getLedgerAccountBalances(
+  db: Executor,
+  accountIds: readonly string[],
+): Promise<Map<string, bigint>> {
+  const balances = new Map(accountIds.map((id) => [id, 0n]));
+  if (accountIds.length === 0) return balances;
+  const rows = await db
+    .select({
+      accountId: ledgerEntries.accountId,
+      balance: sql<string>`sum(${ledgerEntries.amountMinor})`,
+    })
+    .from(ledgerEntries)
+    .where(inArray(ledgerEntries.accountId, [...accountIds]))
+    .groupBy(ledgerEntries.accountId);
+  for (const row of rows) balances.set(row.accountId, BigInt(row.balance));
+  return balances;
+}
+
+/** The id of the transaction with this reference, if it was posted. */
+export async function findLedgerTransactionId(
+  db: Executor,
+  reference: string,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ id: ledgerTransactions.id })
+    .from(ledgerTransactions)
+    .where(eq(ledgerTransactions.reference, reference))
+    .limit(1);
+  return row?.id;
 }
