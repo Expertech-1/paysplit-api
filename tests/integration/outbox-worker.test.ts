@@ -7,6 +7,7 @@ import {
   EMAIL_SEND_TOPIC,
   enqueueEmail,
 } from '../../src/modules/notifications/email-outbox.js';
+import { enqueueOutboxMessage } from '../../src/modules/outbox/outbox.repository.js';
 import type { EmailMessage, EmailProvider } from '../../src/ports/email-provider.js';
 import { useTestApp } from '../support/test-app.js';
 
@@ -85,6 +86,15 @@ describe('outbox worker', () => {
     [row] = await ctx.db.select().from(outboxMessages);
     expect(row).toMatchObject({ status: 'dead', attempts: 3 });
     expect(sent).toHaveLength(0);
+  });
+
+  it('leaves topics without a handler queued for a worker that has one', async () => {
+    await enqueueOutboxMessage(ctx.db, 'salary_account.open', { userId: 'someone' });
+    const { provider } = recordingProvider();
+
+    expect(await worker(provider).runOnce()).toBe(0);
+    const [queued] = await ctx.db.select().from(outboxMessages);
+    expect(queued).toMatchObject({ status: 'pending', attempts: 0 });
   });
 
   it('recovers after a transient failure', async () => {

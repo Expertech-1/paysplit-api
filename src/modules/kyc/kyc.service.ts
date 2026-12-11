@@ -59,8 +59,10 @@ export function createKycService(deps: {
   router: VerificationRouter;
   logger: Logger;
   webAppUrl: string;
+  /** Runs in the transaction that approves KYC (opens the salary account). */
+  onApproved: (tx: Executor, user: User) => Promise<void>;
 }): KycService {
-  const { db, router, logger, webAppUrl } = deps;
+  const { db, router, logger, webAppUrl, onApproved } = deps;
 
   async function loadApplicant(userId: string): Promise<Applicant> {
     const user = await findUserById(db, userId);
@@ -133,6 +135,7 @@ export function createKycService(deps: {
         subjectId: user.id,
         metadata: { ...auditMetadata(saved, provider.name), ...outcome.auditDetails },
       });
+      if (saved.status === 'approved') await onApproved(tx, user);
       if (outcome.email === 'approved') {
         await enqueueEmail(tx, kycApprovedEmail(user, webAppUrl));
       } else if (outcome.email) {
@@ -228,17 +231,20 @@ export function createKycService(deps: {
       return saveOutcome(applicant, provider, livenessIsDue, outcome, context);
     },
 
-    async assertApproved(executor, userId) {
-      const verification = await findKycVerification(executor, userId);
-      if (verification?.status !== 'approved') {
-        throw new AppError(
-          'KYC_REQUIRED',
-          403,
-          'Verify your identity to use this feature. Go to Verify identity to continue.',
-        );
-      }
-    },
+    assertApproved: assertKycApproved,
   };
+}
+
+/** FR-06: throws KYC_REQUIRED unless the user's KYC is approved. */
+export async function assertKycApproved(executor: Executor, userId: string): Promise<void> {
+  const verification = await findKycVerification(executor, userId);
+  if (verification?.status !== 'approved') {
+    throw new AppError(
+      'KYC_REQUIRED',
+      403,
+      'Verify your identity to use this feature. Go to Verify identity to continue.',
+    );
+  }
 }
 
 function failed(failure: KycFailure, audit: AuditAction): CheckOutcome {

@@ -1,0 +1,18 @@
+{
+  "event": "dedicatedaccount.assign.failed",
+  "data": {
+    "customer": {
+      "id": 1173,
+      "first_name": "Ada",
+      "last_name": "Okafor",
+      "email": "ada@example.com",
+      "customer_code": "CUS_xnxdt6s1zg1f4nx",
+      "phone": "+2348031234567",
+      "metadata": {},
+      "risk_action": "default",
+      "international_format_phone": "+2348031234567"
+    },
+    "dedicated_account": null,
+    "identification": { "status": "failed", "reason": "Account number or BVN is incorrect" }
+  }
+}

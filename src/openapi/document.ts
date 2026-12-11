@@ -2,6 +2,7 @@ import { createDocument } from 'zod-openapi';
 import { authPaths } from '../modules/auth/auth.openapi.js';
 import { healthPaths } from '../modules/health/health.openapi.js';
 import { kycPaths } from '../modules/kyc/kyc.openapi.js';
+import { salaryAccountPaths } from '../modules/salary-accounts/salary-accounts.openapi.js';
 import { usersPaths } from '../modules/users/users.openapi.js';
 
 export function buildOpenApiDocument() {
@@ -17,6 +18,6 @@ export function buildOpenApiDocument() {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       },
     },
-    paths: { ...healthPaths, ...authPaths, ...usersPaths, ...kycPaths },
+    paths: { ...healthPaths, ...authPaths, ...usersPaths, ...kycPaths, ...salaryAccountPaths },
   });
 }

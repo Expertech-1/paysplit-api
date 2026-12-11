@@ -1,0 +1,274 @@
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createPaystackPaymentProvider,
+  toPaymentEvent,
+} from '../../src/adapters/paystack/paystack-payment-provider.js';
+import {
+  InvalidWebhookSignatureError,
+  PaymentRejectedError,
+  PaymentUnavailableError,
+} from '../../src/ports/payment-provider.js';
+
+const fixtureText = (name: string): string =>
+  readFileSync(new URL(`../fixtures/paystack/${name}.json`, import.meta.url), 'utf8');
+const fixture = (name: string): unknown => JSON.parse(fixtureText(name));
+
+const SECRET_KEY = 'sk_test_unit';
+const SIGNING_SECRET = 'whsec_unit';
+const NOW = new Date('2026-12-11T12:00:00Z');
+
+const config = {
+  baseUrl: 'https://api.paystack.co',
+  secretKey: SECRET_KEY,
+  preferredBank: 'test-bank',
+  now: () => NOW,
+};
+const provider = createPaystackPaymentProvider(config);
+const signedProvider = createPaystackPaymentProvider({
+  ...config,
+  webhookSigningSecret: SIGNING_SECRET,
+});
+
+const holder = {
+  email: 'ada@example.com',
+  firstName: 'Ada',
+  lastName: 'Okafor',
+  phoneNumber: '+2348031234567',
+};
+
+/** Answers fetch calls in order with [status, body] pairs. */
+function respondInOrder(...answers: [number, unknown][]) {
+  const fetchMock = vi.fn();
+  for (const [status, body] of answers) {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+  }
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+function call(fetchMock: ReturnType<typeof vi.fn>, index: number) {
+  const [url, init] = fetchMock.mock.calls[index] as [URL, RequestInit];
+  return {
+    url: url.toString(),
+    method: init.method,
+    auth: (init.headers as Record<string, string>).Authorization,
+    body: init.body ? (JSON.parse(init.body as string) as unknown) : undefined,
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('Paystack collection accounts', () => {
+  it('creates the customer, then a dedicated account on the configured bank', async () => {
+    const fetchMock = respondInOrder(
+      [200, fixture('customer-created')],
+      [200, fixture('dedicated-accounts-empty')],
+      [200, fixture('dedicated-account-created')],
+    );
+
+    const result = await provider.openCollectionAccount(holder);
+
+    expect(result).toEqual({
+      status: 'active',
+      customerReference: 'CUS_xnxdt6s1zg1f4nx',
+      account: {
+        providerAccountId: '253',
+        accountNumber: '9930000737',
+        accountName: 'PAYSPLIT/ADA OKAFOR',
+        bankName: 'Test Bank',
+        currency: 'NGN',
+      },
+    });
+    expect(call(fetchMock, 0)).toEqual({
+      url: 'https://api.paystack.co/customer',
+      method: 'POST',
+      auth: `Bearer ${SECRET_KEY}`,
+      body: {
+        email: 'ada@example.com',
+        first_name: 'Ada',
+        last_name: 'Okafor',
+        phone: '+2348031234567',
+      },
+    });
+    expect(call(fetchMock, 1).url).toBe(
+      'https://api.paystack.co/dedicated_account?active=true&customer=1173',
+    );
+    expect(call(fetchMock, 2)).toMatchObject({
+      url: 'https://api.paystack.co/dedicated_account',
+      body: { customer: 'CUS_xnxdt6s1zg1f4nx', preferred_bank: 'test-bank' },
+    });
+  });
+
+  it('returns the existing account instead of opening a second one', async () => {
+    const fetchMock = respondInOrder(
+      [200, fixture('customer-created')],
+      [200, fixture('dedicated-accounts-one')],
+    );
+
+    const result = await provider.openCollectionAccount(holder);
+
+    expect(result).toMatchObject({ status: 'active', account: { accountNumber: '9930000737' } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports pending when the provider assigns the account later', async () => {
+    respondInOrder(
+      [200, fixture('customer-created')],
+      [200, fixture('dedicated-accounts-empty')],
+      [200, { status: true, message: 'Assign dedicated account in progress' }],
+    );
+
+    await expect(provider.openCollectionAccount(holder)).resolves.toEqual({
+      status: 'pending',
+      customerReference: 'CUS_xnxdt6s1zg1f4nx',
+    });
+  });
+
+  it('treats a 400 as a refusal that retrying cannot fix', async () => {
+    respondInOrder(
+      [200, fixture('customer-created')],
+      [200, fixture('dedicated-accounts-empty')],
+      [400, fixture('customer-validation-required')],
+    );
+
+    const error = await provider.openCollectionAccount(holder).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PaymentRejectedError);
+    expect((error as Error).message).toMatch(/validated/);
+  });
+
+  it.each([
+    ['a bad key', 401, fixture('invalid-key')],
+    ['an outage', 503, { status: false, message: 'Service unavailable' }],
+    ['an unreadable body', 200, '<html>'],
+  ])('treats %s as unavailable, so the job retries', async (_name, status, body) => {
+    respondInOrder([status, body]);
+    await expect(provider.openCollectionAccount(holder)).rejects.toBeInstanceOf(
+      PaymentUnavailableError,
+    );
+  });
+
+  it('treats a network failure as unavailable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    await expect(provider.openCollectionAccount(holder)).rejects.toBeInstanceOf(
+      PaymentUnavailableError,
+    );
+  });
+});
+
+describe('Paystack webhook signatures', () => {
+  const body = fixtureText('charge-success-dedicated-nuban');
+  const raw = Buffer.from(body);
+  const legacy = (payload: string, key = SECRET_KEY) =>
+    createHmac('sha512', key).update(payload).digest('hex');
+  const timestamped = (at: Date, key = SIGNING_SECRET) => {
+    const t = Math.floor(at.getTime() / 1000);
+    const hex = createHmac('sha512', key).update(`${t}.${body}`).digest('hex');
+    return `t=${t},v1=whk_old:${'0'.repeat(128)},v1=whk_new:${hex}`;
+  };
+
+  it('accepts the legacy header signed with the secret key', () => {
+    const webhook = provider.verifyWebhook(raw, { 'x-paystack-signature': legacy(body) });
+    expect(webhook).toMatchObject({
+      eventKey: 'charge.success:1504248187',
+      eventType: 'charge.success',
+    });
+  });
+
+  it('accepts the timestamped header when any v1 signature matches', () => {
+    const webhook = signedProvider.verifyWebhook(raw, { 'paystack-signature': timestamped(NOW) });
+    expect(webhook.eventType).toBe('charge.success');
+  });
+
+  it.each([
+    ['no signature', {}],
+    ['a legacy signature from another key', { 'x-paystack-signature': legacy(body, 'sk_test_x') }],
+    ['a legacy signature of another body', { 'x-paystack-signature': legacy(`${body} `) }],
+    ['a short legacy signature', { 'x-paystack-signature': 'abc' }],
+    ['a timestamped header without a signing secret', { 'paystack-signature': timestamped(NOW) }],
+  ])('without a signing secret rejects %s', (_name, headers: Record<string, string>) => {
+    expect(() => provider.verifyWebhook(raw, headers)).toThrow(InvalidWebhookSignatureError);
+  });
+
+  it.each([
+    ['no signature', {}],
+    ['only a valid legacy signature', { 'x-paystack-signature': legacy(body) }],
+    [
+      'a timestamped signature from another secret',
+      { 'paystack-signature': timestamped(NOW, 'whsec_x') },
+    ],
+    [
+      'a replayed timestamped signature',
+      { 'paystack-signature': timestamped(new Date(NOW.getTime() - 301_000)) },
+    ],
+  ])('with a signing secret rejects %s', (_name, headers: Record<string, string>) => {
+    expect(() => signedProvider.verifyWebhook(raw, headers)).toThrow(InvalidWebhookSignatureError);
+  });
+
+  it('keys events without an id on the body hash', () => {
+    const assigned = fixtureText('dedicatedaccount-assign-failed');
+    const webhook = provider.verifyWebhook(Buffer.from(assigned), {
+      'x-paystack-signature': legacy(assigned),
+    });
+    expect(webhook.eventKey).toMatch(/^dedicatedaccount\.assign\.failed:sha256:[0-9a-f]{64}$/);
+  });
+});
+
+describe('Paystack events', () => {
+  const event = (name: string) => {
+    const { event: eventType, data } = fixture(name) as {
+      event: string;
+      data: Record<string, unknown>;
+    };
+    return toPaymentEvent(eventType, data);
+  };
+
+  it('reads a transfer into a dedicated account as a pay-in, in kobo', () => {
+    expect(event('charge-success-dedicated-nuban')).toEqual({
+      type: 'pay_in.succeeded',
+      customerReference: 'CUS_xnxdt6s1zg1f4nx',
+      reference: '1640115246',
+      amountMinor: 50_000_000n,
+      feeMinor: 30_000n,
+      currency: 'NGN',
+      paidAt: new Date('2026-12-11T12:15:46.000Z'),
+      senderName: 'ACME PAYROLL LTD',
+      senderBank: 'Demo Bank',
+      narration: 'December salary',
+    });
+  });
+
+  it('ignores charges through other channels', () => {
+    expect(event('charge-success-card')).toEqual({
+      type: 'ignored',
+      reason: 'charge channel card',
+    });
+  });
+
+  it('reads account assignment results', () => {
+    expect(event('dedicatedaccount-assign-success')).toMatchObject({
+      type: 'collection_account.assigned',
+      customerReference: 'CUS_xnxdt6s1zg1f4nx',
+      account: { accountNumber: '9930000737', bankName: 'Test Bank' },
+    });
+    expect(event('dedicatedaccount-assign-failed')).toEqual({
+      type: 'collection_account.failed',
+      customerReference: 'CUS_xnxdt6s1zg1f4nx',
+      reason: 'Account number or BVN is incorrect',
+    });
+  });
+
+  it('ignores events PaySplit does not act on', () => {
+    expect(toPaymentEvent('subscription.create', {})).toEqual({
+      type: 'ignored',
+      reason: 'event subscription.create',
+    });
+  });
+
+  it('throws on a known event it cannot read, so the job retries and alerts', () => {
+    expect(() => toPaymentEvent('charge.success', { amount: '100' })).toThrow();
+  });
+});

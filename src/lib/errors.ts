@@ -15,6 +15,7 @@ export type ErrorCode =
   | 'KYC_STEP_NOT_ALLOWED'
   | 'KYC_REQUIRED'
   | 'VERIFICATION_UNAVAILABLE'
+  | 'PAYMENTS_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
 /** Field path (e.g. "email") mapped to a human readable message. */

@@ -11,19 +11,31 @@ export async function enqueueOutboxMessage(
 }
 
 /**
- * Claims due messages by pushing their available_at out by a lease, in one short transaction.
+ * Claims due messages of the given topics by pushing their available_at out by a lease, in one short transaction.
  * SKIP LOCKED lets several workers run without claiming the same row; if a worker dies
  * mid-delivery, the message becomes due again when the lease ends.
  */
 export async function claimDueOutboxMessages(
   db: Database,
-  { limit, now, leaseMs }: { limit: number; now: Date; leaseMs: number },
+  {
+    topics,
+    limit,
+    now,
+    leaseMs,
+  }: { topics: readonly string[]; limit: number; now: Date; leaseMs: number },
 ): Promise<OutboxMessage[]> {
+  if (topics.length === 0) return [];
   return db.transaction(async (tx) => {
     const due = await tx
       .select({ id: outboxMessages.id })
       .from(outboxMessages)
-      .where(and(eq(outboxMessages.status, 'pending'), lte(outboxMessages.availableAt, now)))
+      .where(
+        and(
+          eq(outboxMessages.status, 'pending'),
+          inArray(outboxMessages.topic, [...topics]),
+          lte(outboxMessages.availableAt, now),
+        ),
+      )
       .orderBy(asc(outboxMessages.createdAt))
       .limit(limit)
       .for('update', { skipLocked: true });

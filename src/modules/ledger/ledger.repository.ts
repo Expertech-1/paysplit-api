@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor } from '../../db/client.js';
 import {
   ledgerAccounts,
@@ -21,35 +21,63 @@ export async function createLedgerAccount(
 }
 
 /**
- * Writes a transaction and its entries atomically. The balance is checked here and again by
- * the database at commit. A repeated reference fails on the unique index, so a retried posting
- * can never apply twice.
+ * The platform account of a kind and currency (provider settlement, fees), created on first
+ * use. A concurrent first use is safe: the unique index keeps one row.
  */
-export async function postLedgerTransaction(db: Database, posting: Posting): Promise<string> {
-  assertBalancedPosting(posting);
-  return db.transaction(async (tx) => {
-    const [transaction] = await tx
-      .insert(ledgerTransactions)
-      .values({
-        reference: posting.reference,
-        kind: posting.kind,
-        currency: posting.currency,
-        reversesTransactionId: posting.reversesTransactionId ?? null,
-        description: posting.description ?? null,
-      })
-      .returning({ id: ledgerTransactions.id });
-    if (!transaction) throw new Error('Ledger transaction insert returned no row');
+export async function findOrCreatePlatformAccount(
+  db: Executor,
+  kind: Extract<LedgerAccountKind, 'provider_settlement' | 'fees'>,
+  currency: string,
+): Promise<string> {
+  await db.insert(ledgerAccounts).values({ userId: null, kind, currency }).onConflictDoNothing();
+  const [account] = await db
+    .select({ id: ledgerAccounts.id })
+    .from(ledgerAccounts)
+    .where(
+      and(
+        isNull(ledgerAccounts.userId),
+        eq(ledgerAccounts.kind, kind),
+        eq(ledgerAccounts.currency, currency),
+      ),
+    )
+    .limit(1);
+  if (!account) throw new Error(`Platform ledger account ${kind} ${currency} is missing`);
+  return account.id;
+}
 
-    await tx.insert(ledgerEntries).values(
-      posting.lines.map((line) => ({
-        transactionId: transaction.id,
-        accountId: line.accountId,
-        amountMinor: line.amountMinor,
-        currency: posting.currency,
-      })),
-    );
-    return transaction.id;
-  });
+/** Writes a transaction and its entries atomically in a transaction of its own. */
+export async function postLedgerTransaction(db: Database, posting: Posting): Promise<string> {
+  return db.transaction((tx) => insertLedgerPosting(tx, posting));
+}
+
+/**
+ * Writes a transaction and its entries inside the caller's database transaction. The balance
+ * is checked here and again by the database at commit. A repeated reference fails on the unique
+ * index, so a retried posting can never apply twice.
+ */
+export async function insertLedgerPosting(tx: Executor, posting: Posting): Promise<string> {
+  assertBalancedPosting(posting);
+  const [transaction] = await tx
+    .insert(ledgerTransactions)
+    .values({
+      reference: posting.reference,
+      kind: posting.kind,
+      currency: posting.currency,
+      reversesTransactionId: posting.reversesTransactionId ?? null,
+      description: posting.description ?? null,
+    })
+    .returning({ id: ledgerTransactions.id });
+  if (!transaction) throw new Error('Ledger transaction insert returned no row');
+
+  await tx.insert(ledgerEntries).values(
+    posting.lines.map((line) => ({
+      transactionId: transaction.id,
+      accountId: line.accountId,
+      amountMinor: line.amountMinor,
+      currency: posting.currency,
+    })),
+  );
+  return transaction.id;
 }
 
 /** Balance derived from entries (debits positive). Never stored. */

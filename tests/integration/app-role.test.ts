@@ -37,6 +37,8 @@ describe('grantAppRole', () => {
     expect(await hasPrivilege('ledger_entries', 'INSERT')).toBe(true);
     expect(await hasPrivilege('ledger_entries', 'UPDATE')).toBe(false);
     expect(await hasPrivilege('audit_events', 'DELETE')).toBe(false);
+    expect(await hasPrivilege('salary_receipts', 'INSERT')).toBe(true);
+    expect(await hasPrivilege('salary_receipts', 'UPDATE')).toBe(false);
 
     const unpoliced = await connection.db.execute(sql`
       select t.tablename from pg_tables t

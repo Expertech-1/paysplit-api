@@ -12,14 +12,24 @@ import { createRequireAuth } from './http/middleware/require-auth.js';
 import { createRateLimiters, ipRateLimitOptions } from './http/rate-limits.js';
 import type { AccessTokenSigner } from './lib/access-tokens.js';
 import type { Logger } from './lib/logger.js';
+import type { PaymentProvider } from './ports/payment-provider.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { createKycRouter, SELFIE_PATH } from './modules/kyc/kyc.routes.js';
 import { createKycService } from './modules/kyc/kyc.service.js';
+import { createSalaryAccountRouter } from './modules/salary-accounts/salary-accounts.routes.js';
+import {
+  createSalaryAccountService,
+  type SalaryAccountService,
+} from './modules/salary-accounts/salary-accounts.service.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
 import { buildOpenApiDocument } from './openapi/document.js';
+import {
+  createPaystackWebhookRouter,
+  PAYSTACK_WEBHOOK_PATH,
+} from './webhooks/paystack-webhook.routes.js';
 
 export interface AppDependencies {
   env: Env;
@@ -27,17 +37,36 @@ export interface AppDependencies {
   logger: Logger;
   signer: AccessTokenSigner;
   verificationRouter: VerificationRouter;
+  /** Nigerian payments (Paystack); undefined when not configured. */
+  paymentProvider: PaymentProvider | undefined;
+}
+
+/** Services the background jobs share with the HTTP app. */
+export interface AppServices {
+  salaryAccountService: SalaryAccountService;
 }
 
 const JSON_BODY_LIMIT = '100kb';
 
-export function createApp({
-  env,
-  db,
-  logger,
-  signer,
-  verificationRouter,
-}: AppDependencies): Express {
+/** Builds the services the HTTP app and the background jobs share. */
+export function createServices(
+  deps: Pick<AppDependencies, 'env' | 'db' | 'logger' | 'paymentProvider'>,
+): AppServices {
+  return {
+    salaryAccountService: createSalaryAccountService({
+      db: deps.db,
+      provider: deps.paymentProvider,
+      logger: deps.logger,
+      webAppUrl: deps.env.WEB_APP_URL,
+    }),
+  };
+}
+
+export function createApp(
+  deps: AppDependencies,
+  { salaryAccountService }: AppServices = createServices(deps),
+): Express {
+  const { env, db, logger, signer, verificationRouter, paymentProvider } = deps;
   const app = express();
   app.set('trust proxy', env.TRUST_PROXY);
 
@@ -48,6 +77,7 @@ export function createApp({
     router: verificationRouter,
     logger,
     webAppUrl: env.WEB_APP_URL,
+    onApproved: (tx, user) => salaryAccountService.requestAfterKyc(tx, user),
   });
   const requireAuth = createRequireAuth(authService);
   const rateLimiters = createRateLimiters(env);
@@ -56,10 +86,12 @@ export function createApp({
   app.use(pinoHttp({ logger, quietReqLogger: true, autoLogging: env.NODE_ENV !== 'test' }));
   app.use(helmet());
   app.use(cors({ origin: env.WEB_APP_URL, credentials: false }));
-  // The selfie route parses its own larger body, after authentication and rate limits.
+  // These routes read their own bodies: the selfie a larger one after authentication and rate
+  // limits, the webhook the raw bytes its signature covers.
+  const ownBodyPaths = new Set([SELFIE_PATH, PAYSTACK_WEBHOOK_PATH]);
   const jsonParser: RequestHandler = express.json({ limit: JSON_BODY_LIMIT });
   app.use((req, res, next) => {
-    if (req.path === SELFIE_PATH) {
+    if (ownBodyPaths.has(req.path)) {
       next();
       return;
     }
@@ -82,6 +114,16 @@ export function createApp({
       requireAuth,
       submissionsByIp: rateLimit(ipRateLimitOptions(env.RATE_LIMIT_KYC_PER_IP)),
       submissionsByUser: rateLimiters.kycSubmissionsByUser,
+    }),
+  );
+
+  app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
+  app.use(
+    createPaystackWebhookRouter({
+      db,
+      provider: paymentProvider,
+      logger,
+      rateLimit: rateLimit(ipRateLimitOptions(env.RATE_LIMIT_WEBHOOKS_PER_IP)),
     }),
   );
 

@@ -1,0 +1,33 @@
+{
+  "status": true,
+  "message": "NUBAN successfully created",
+  "data": {
+    "bank": { "name": "Test Bank", "id": 20, "slug": "test-bank" },
+    "account_name": "PAYSPLIT/ADA OKAFOR",
+    "account_number": "9930000737",
+    "assigned": true,
+    "currency": "NGN",
+    "metadata": null,
+    "active": true,
+    "id": 253,
+    "created_at": "2026-12-11T12:00:01.000Z",
+    "updated_at": "2026-12-11T12:00:01.000Z",
+    "assignment": {
+      "integration": 100032,
+      "assignee_id": 1173,
+      "assignee_type": "Customer",
+      "expired": false,
+      "account_type": "PAY-WITH-TRANSFER-RECURRING",
+      "assigned_at": "2026-12-11T12:00:01.000Z"
+    },
+    "customer": {
+      "id": 1173,
+      "first_name": "Ada",
+      "last_name": "Okafor",
+      "email": "ada@example.com",
+      "customer_code": "CUS_xnxdt6s1zg1f4nx",
+      "phone": "+2348031234567",
+      "risk_action": "default"
+    }
+  }
+}
