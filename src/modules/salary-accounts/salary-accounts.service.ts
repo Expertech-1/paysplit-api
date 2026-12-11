@@ -44,8 +44,11 @@ const RECENT_RECEIPTS = 5;
 const SYSTEM_CONTEXT: RequestContext = { ip: null, userAgent: null };
 
 type PayIn = Extract<PaymentEvent, { type: 'pay_in.succeeded' }>;
-/** The events this service acts on; the caller records ignored ones itself. */
-export type ActionablePaymentEvent = Exclude<PaymentEvent, { type: 'ignored' }>;
+/** The events this service acts on: salary account and pay-in events. */
+export type SalaryAccountEvent = Exclude<
+  PaymentEvent,
+  { type: 'ignored' } | { type: 'transfer.updated' }
+>;
 
 export interface SalaryAccountService {
   get(userId: string): Promise<SalaryAccountDto>;
@@ -59,7 +62,7 @@ export interface SalaryAccountService {
   /** Outbox handler: opens the account at the provider. Idempotent. */
   open(userId: string): Promise<void>;
   /** Applies a provider event and says what it did, for the event's record. */
-  applyEvent(event: ActionablePaymentEvent): Promise<string>;
+  applyEvent(event: SalaryAccountEvent): Promise<string>;
 }
 
 export function createSalaryAccountService(deps: {
@@ -68,8 +71,10 @@ export function createSalaryAccountService(deps: {
   provider: PaymentProvider | undefined;
   logger: Logger;
   webAppUrl: string;
+  /** Runs in the transaction that records a pay-in: queues its automatic split (FR-18). */
+  onSalaryReceived: (tx: Executor, receipt: SalaryReceipt) => Promise<void>;
 }): SalaryAccountService {
-  const { db, provider, logger, webAppUrl } = deps;
+  const { db, provider, logger, webAppUrl, onSalaryReceived } = deps;
 
   function requireProvider(): PaymentProvider {
     if (!provider) {
@@ -249,6 +254,7 @@ export function createSalaryAccountService(deps: {
       });
       const user = await findUserById(tx, account.userId);
       if (user) await enqueueEmail(tx, salaryReceivedEmail(user, event, webAppUrl));
+      await onSalaryReceived(tx, receipt);
       return 'salary receipt recorded';
     });
   }

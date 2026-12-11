@@ -33,7 +33,11 @@ export type AuditAction =
   | 'split_rule.updated'
   | 'split_rule.activated'
   | 'split_rule.paused'
-  | 'split_rule.deleted';
+  | 'split_rule.deleted'
+  | 'split.executed'
+  | 'transfer.succeeded'
+  | 'transfer.failed'
+  | 'transfer.reversed';
 
 export interface AuditEvent {
   action: AuditAction;

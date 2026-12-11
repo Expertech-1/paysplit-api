@@ -2,12 +2,14 @@ import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { Database, Executor } from '../../db/client.js';
 import { outboxMessages, type OutboxMessage } from '../../db/schema/index.js';
 
+/** Queues work in the caller's transaction; `availableAt` delays it (default: now). */
 export async function enqueueOutboxMessage(
   db: Executor,
   topic: string,
   payload: Record<string, unknown>,
+  options: { availableAt?: Date } = {},
 ): Promise<void> {
-  await db.insert(outboxMessages).values({ topic, payload });
+  await db.insert(outboxMessages).values({ topic, payload, ...options });
 }
 
 /**

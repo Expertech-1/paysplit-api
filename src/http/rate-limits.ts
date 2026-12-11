@@ -28,6 +28,7 @@ export interface RateLimiters {
   emailActionsByEmail: RequestHandler;
   kycSubmissionsByUser: RequestHandler;
   bankLookupsByUser: RequestHandler;
+  splitRunsByUser: RequestHandler;
 }
 
 const COMMON_OPTIONS = {
@@ -53,7 +54,10 @@ export function ipRateLimitOptions(limit: number): Partial<Options> {
 export function createRateLimiters(
   env: Pick<
     Env,
-    'RATE_LIMIT_LOGIN_PER_EMAIL' | 'RATE_LIMIT_KYC_PER_USER' | 'RATE_LIMIT_BANK_LOOKUPS_PER_USER'
+    | 'RATE_LIMIT_LOGIN_PER_EMAIL'
+    | 'RATE_LIMIT_KYC_PER_USER'
+    | 'RATE_LIMIT_BANK_LOOKUPS_PER_USER'
+    | 'RATE_LIMIT_SPLIT_RUNS_PER_USER'
   >,
 ): RateLimiters {
   const common = COMMON_OPTIONS;
@@ -85,6 +89,12 @@ export function createRateLimiters(
       ...common,
       limit: env.RATE_LIMIT_BANK_LOOKUPS_PER_USER,
       keyGenerator: (req) => `bank-lookup:${req.auth?.userId ?? 'anonymous'}`,
+    }),
+    // Run Now moves money. Mount after requireAuth.
+    splitRunsByUser: rateLimit({
+      ...common,
+      limit: env.RATE_LIMIT_SPLIT_RUNS_PER_USER,
+      keyGenerator: (req) => `split-run:${req.auth?.userId ?? 'anonymous'}`,
     }),
   };
 }

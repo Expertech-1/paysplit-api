@@ -1,0 +1,43 @@
+{
+  "event": "transfer.failed",
+  "data": {
+    "amount": 5000000,
+    "currency": "NGN",
+    "domain": "test",
+    "failures": null,
+    "id": 860703114,
+    "integration": {
+      "id": 428626,
+      "is_live": false,
+      "business_name": "PaySplit"
+    },
+    "reason": "Monthly upkeep",
+    "reference": "5f0f2b9e-0c83-4d55-9b8f-8b1d0c6f6a10",
+    "source": "balance",
+    "source_details": null,
+    "titan_code": null,
+    "transfer_code": "TRF_v5tip3zx8nna9o78",
+    "transferred_at": null,
+    "recipient": {
+      "active": true,
+      "currency": "NGN",
+      "name": "MAMA ADA OKAFOR",
+      "recipient_code": "RCP_t0ya41mp35flk40",
+      "type": "nuban",
+      "details": {
+        "account_number": "0123456789",
+        "account_name": "MAMA ADA OKAFOR",
+        "bank_code": "058",
+        "bank_name": "Guaranty Trust Bank"
+      }
+    },
+    "session": {
+      "provider": "nip",
+      "id": "110006221211122005000000000001"
+    },
+    "created_at": "2026-12-11T12:20:02.000Z",
+    "updated_at": "2026-12-11T12:20:05.000Z",
+    "status": "failed",
+    "gateway_response": "Account is dormant"
+  }
+}

@@ -7,11 +7,20 @@ import {
   type Bank,
   type CollectionAccountResult,
   type PaymentProvider,
+  type TransferRequest,
+  type TransferResult,
 } from '../../src/ports/payment-provider.js';
 
 export const TEST_PAYSTACK_SECRET = 'sk_test_paysplit_integration';
 
 type Scripted = CollectionAccountResult | 'rejected' | 'unavailable';
+
+/**
+ * How the next transfer request goes: answered with a state, refused, lost before reaching the
+ * provider, or lost after the provider created it (a timeout on the way back).
+ */
+export type TransferScript =
+  TransferResult['state'] | 'rejected' | 'unavailable' | 'unavailable_after_create';
 
 /**
  * Scripts the provider's answer to opening an account; webhooks go through the real Paystack
@@ -61,6 +70,63 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve(accountName ? { accountName } : null);
   }
 
+  /** Transfers the provider holds, by reference. */
+  readonly transfers = new Map<string, TransferResult & { request: TransferRequest }>();
+  readonly transferRequests: TransferRequest[] = [];
+  transferScript: TransferScript = 'pending';
+  transfersDown = false;
+
+  initiateTransfer(request: TransferRequest): Promise<TransferResult> {
+    this.transferRequests.push(request);
+    const existing = this.transfers.get(request.reference);
+    if (existing) return Promise.resolve(existing);
+    const script = this.transferScript;
+    if (script === 'rejected') {
+      return Promise.reject(new PaymentRejectedError('Insufficient balance', { httpStatus: 400 }));
+    }
+    if (script === 'unavailable') return Promise.reject(new PaymentUnavailableError('timeout'));
+    const state = script === 'unavailable_after_create' ? 'pending' : script;
+    const created = this.recordTransfer(request, state);
+    if (script === 'unavailable_after_create') {
+      return Promise.reject(new PaymentUnavailableError('timeout after create'));
+    }
+    return Promise.resolve(created);
+  }
+
+  verifyTransfer(reference: string): Promise<TransferResult | null> {
+    if (this.transfersDown) return Promise.reject(new PaymentUnavailableError('fake outage'));
+    return Promise.resolve(this.transfers.get(reference) ?? null);
+  }
+
+  /** Moves a transfer the provider holds to a new state, as the bank would. */
+  settleTransfer(
+    reference: string,
+    state: TransferResult['state'],
+    feeMinor: bigint | null = 1000n,
+  ) {
+    const transfer = this.transfers.get(reference);
+    if (!transfer) throw new Error(`No transfer ${reference}`);
+    Object.assign(transfer, {
+      state,
+      feeMinor,
+      failureReason: state === 'successful' || state === 'pending' ? null : 'Account closed',
+    });
+    return transfer;
+  }
+
+  private recordTransfer(request: TransferRequest, state: TransferResult['state']) {
+    const created = {
+      request,
+      reference: request.reference,
+      state,
+      providerTransferCode: `TRF_${String(this.transfers.size + 1)}`,
+      feeMinor: state === 'successful' ? 1000n : null,
+      failureReason: state === 'failed' ? 'Account closed' : null,
+    };
+    this.transfers.set(request.reference, created);
+    return created;
+  }
+
   verifyWebhook: PaymentProvider['verifyWebhook'] = (rawBody, headers) =>
     this.paystack.verifyWebhook(rawBody, headers);
 
@@ -72,6 +138,10 @@ export class FakePaymentProvider implements PaymentProvider {
     this.opened.length = 0;
     this.bankLookupsDown = false;
     this.lookups.length = 0;
+    this.transfers.clear();
+    this.transferRequests.length = 0;
+    this.transferScript = 'pending';
+    this.transfersDown = false;
   }
 }
 
