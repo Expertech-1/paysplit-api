@@ -21,7 +21,7 @@ export async function grantAppRole(db: Database): Promise<boolean> {
     );
     await tx.execute(sql`grant usage, select on all sequences in schema public to paysplit_api`);
     await tx.execute(
-      sql`revoke update, delete on ledger_transactions, ledger_entries, audit_events, salary_receipts from paysplit_api`,
+      sql`revoke update, delete on ledger_transactions, ledger_entries, audit_events, salary_receipts, salary_receipt_splits from paysplit_api`,
     );
     await tx.execute(sql`
       do $$

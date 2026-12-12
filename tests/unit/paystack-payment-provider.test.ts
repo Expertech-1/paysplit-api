@@ -314,3 +314,107 @@ describe('Paystack events', () => {
     expect(() => toPaymentEvent('charge.success', { amount: '100' })).toThrow();
   });
 });
+
+describe('Paystack transfers', () => {
+  const reference = '5f0f2b9e-0c83-4d55-9b8f-8b1d0c6f6a10';
+  const request = {
+    reference,
+    amountMinor: 5_000_000n,
+    currency: 'NGN',
+    recipient: { name: 'MAMA ADA OKAFOR', bankCode: '058', accountNumber: '0123456789' },
+    reason: 'Monthly upkeep',
+  };
+
+  it('creates the recipient, then sends from the balance with our reference', async () => {
+    const fetchMock = respondInOrder(
+      [201, fixture('transfer-recipient-created')],
+      [200, fixture('transfer-queued')],
+    );
+
+    await expect(provider.initiateTransfer(request)).resolves.toEqual({
+      reference,
+      state: 'pending',
+      providerTransferCode: 'TRF_v5tip3zx8nna9o78',
+      feeMinor: null,
+      failureReason: null,
+    });
+    expect(call(fetchMock, 0)).toMatchObject({
+      url: 'https://api.paystack.co/transferrecipient',
+      method: 'POST',
+      body: {
+        type: 'nuban',
+        name: 'MAMA ADA OKAFOR',
+        account_number: '0123456789',
+        bank_code: '058',
+        currency: 'NGN',
+      },
+    });
+    expect(call(fetchMock, 1)).toMatchObject({
+      url: 'https://api.paystack.co/transfer',
+      method: 'POST',
+      body: {
+        source: 'balance',
+        amount: 5_000_000,
+        currency: 'NGN',
+        recipient: 'RCP_t0ya41mp35flk40',
+        reference,
+        reason: 'Monthly upkeep',
+      },
+    });
+  });
+
+  it('reports an unknown outcome as unavailable, so the caller verifies before retrying', async () => {
+    respondInOrder([201, fixture('transfer-recipient-created')], [502, { status: false }]);
+    await expect(provider.initiateTransfer(request)).rejects.toBeInstanceOf(
+      PaymentUnavailableError,
+    );
+  });
+
+  it('verifies a transfer by reference, with its fee', async () => {
+    const fetchMock = respondInOrder([200, fixture('transfer-verified-success')]);
+    await expect(provider.verifyTransfer(reference)).resolves.toEqual({
+      reference,
+      state: 'successful',
+      providerTransferCode: 'TRF_v5tip3zx8nna9o78',
+      feeMinor: 2_500n,
+      failureReason: null,
+    });
+    expect(call(fetchMock, 0).url).toBe(`https://api.paystack.co/transfer/verify/${reference}`);
+  });
+
+  it.each([404, 400])(
+    'answers null for a reference Paystack never received (HTTP %i)',
+    async (httpStatus) => {
+      respondInOrder([httpStatus, fixture('transfer-not-found')]);
+      await expect(provider.verifyTransfer(reference)).resolves.toBeNull();
+    },
+  );
+
+  it('still throws when verify is refused for another reason', async () => {
+    respondInOrder([400, { status: false, message: 'Invalid reference', code: 'invalid_params' }]);
+    await expect(provider.verifyTransfer(reference)).rejects.toBeInstanceOf(PaymentRejectedError);
+  });
+
+  it('reads transfer webhooks by event, keeping the provider reason on failures', () => {
+    const read = (name: string) => {
+      const { event, data } = fixture(name) as { event: string; data: Record<string, unknown> };
+      return toPaymentEvent(event, data);
+    };
+    expect(read('transfer-success')).toEqual({
+      type: 'transfer.updated',
+      transfer: {
+        reference,
+        state: 'successful',
+        providerTransferCode: 'TRF_v5tip3zx8nna9o78',
+        feeMinor: 2_500n,
+        failureReason: null,
+      },
+    });
+    expect(read('transfer-failed')).toMatchObject({
+      transfer: { state: 'failed', failureReason: 'Account is dormant' },
+    });
+    expect(read('transfer-reversed')).toMatchObject({
+      transfer: { state: 'reversed', failureReason: 'Beneficiary bank returned the funds' },
+    });
+  });
+});

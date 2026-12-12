@@ -67,7 +67,7 @@ if (env.RESEND_API_KEY && env.EMAIL_FROM) {
     'RESEND_API_KEY or EMAIL_FROM not set: emails stay queued in the outbox until they are',
   );
 }
-if (paymentProvider) {
+if (paymentProvider && services.transfersService) {
   Object.assign(
     outboxHandlers,
     createPaymentOutboxHandlers({
@@ -75,6 +75,8 @@ if (paymentProvider) {
       logger,
       provider: paymentProvider,
       salaryAccountService: services.salaryAccountService,
+      splitsService: services.splitsService,
+      transfersService: services.transfersService,
     }),
   );
 }

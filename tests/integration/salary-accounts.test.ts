@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +14,7 @@ import {
   CUSTOMER_CODE,
   paystackSignature,
 } from '../support/fake-payment-provider.js';
+import { deliverWebhook, webhookBody } from '../support/paystack-webhooks.js';
 import {
   login,
   newUser,
@@ -33,28 +33,7 @@ function as(accessToken: string) {
   };
 }
 
-/** A fixture webhook with its customer code pointed at the fake provider's customer. */
-function webhookBody(name: string, data: Record<string, unknown> = {}): string {
-  const fixture = JSON.parse(
-    readFileSync(new URL(`../fixtures/paystack/${name}.json`, import.meta.url), 'utf8'),
-  ) as { event: string; data: Record<string, unknown> & { customer: object } };
-  return JSON.stringify({
-    event: fixture.event,
-    data: {
-      ...fixture.data,
-      customer: { ...fixture.data.customer, customer_code: CUSTOMER_CODE },
-      ...data,
-    },
-  });
-}
-
-function deliver(body: string, signature = paystackSignature(body)) {
-  return request(ctx.app)
-    .post('/webhooks/paystack')
-    .set('Content-Type', 'application/json')
-    .set('x-paystack-signature', signature)
-    .send(body);
-}
+const deliver = (body: string, signature?: string) => deliverWebhook(ctx.app, body, signature);
 
 async function withActiveAccount() {
   const client = as(await signUpWithApprovedKyc(ctx));

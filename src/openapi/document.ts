@@ -5,6 +5,9 @@ import { banksPaths } from '../modules/banks/banks.openapi.js';
 import { beneficiariesPaths } from '../modules/beneficiaries/beneficiaries.openapi.js';
 import { kycPaths } from '../modules/kyc/kyc.openapi.js';
 import { salaryAccountPaths } from '../modules/salary-accounts/salary-accounts.openapi.js';
+import { splitRulesPaths } from '../modules/split-rules/split-rules.openapi.js';
+import { splitsPaths } from '../modules/splits/splits.openapi.js';
+import { walletsPaths } from '../modules/wallets/wallets.openapi.js';
 import { usersPaths } from '../modules/users/users.openapi.js';
 
 export function buildOpenApiDocument() {
@@ -28,6 +31,9 @@ export function buildOpenApiDocument() {
       ...salaryAccountPaths,
       ...banksPaths,
       ...beneficiariesPaths,
+      ...walletsPaths,
+      ...splitRulesPaths,
+      ...splitsPaths,
     },
   });
 }

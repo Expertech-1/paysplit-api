@@ -27,7 +27,13 @@ export interface TestContext {
 }
 
 const TABLES = [
+  'transfers',
+  'split_allocations',
+  'split_executions',
+  'split_rules',
+  'wallets',
   'beneficiaries',
+  'salary_receipt_splits',
   'salary_receipts',
   'salary_accounts',
   'provider_events',
@@ -65,6 +71,8 @@ export function useTestApp(overrides: NodeJS.ProcessEnv = {}): TestContext {
         logger,
         provider: payments,
         salaryAccountService: context.services.salaryAccountService,
+        splitsService: context.services.splitsService,
+        transfersService: requireTransfers(context.services),
       }),
     });
     while ((await worker.runOnce()) > 0);
@@ -86,6 +94,11 @@ export function useTestApp(overrides: NodeJS.ProcessEnv = {}): TestContext {
   });
 
   return context;
+}
+
+function requireTransfers(services: AppServices) {
+  if (!services.transfersService) throw new Error('Tests always configure payments');
+  return services.transfersService;
 }
 
 export const PASSWORD = 'correct horse battery staple';

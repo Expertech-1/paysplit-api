@@ -7,6 +7,7 @@ import {
   type CollectionAccount,
   type PaymentEvent,
   type PaymentProvider,
+  type TransferResult,
   type VerifiedWebhook,
 } from '../../ports/payment-provider.js';
 
@@ -27,6 +28,7 @@ const SIGNATURE_TOLERANCE_SECONDS = 300;
 const envelope = z.object({
   status: z.boolean(),
   message: z.string().optional(),
+  code: z.string().optional(),
   data: z.unknown().optional(),
   meta: z.unknown().optional(),
 });
@@ -88,6 +90,23 @@ const chargeSuccess = z.object({
     .nullish(),
 });
 
+const recipient = z.object({ recipient_code: z.string().min(1) });
+
+/** Initiate, verify and transfer.* webhooks all carry this shape. */
+const transfer = z.object({
+  reference: z.string().min(1),
+  status: z.string().min(1),
+  transfer_code: z.string().nullish(),
+  fee_charged: z.number().int().nonnegative().nullish(),
+  gateway_response: z.string().nullish(),
+});
+
+const TRANSFER_EVENTS: Record<string, TransferResult['state']> = {
+  'transfer.success': 'successful',
+  'transfer.failed': 'failed',
+  'transfer.reversed': 'reversed',
+};
+
 const assignSuccess = z.object({ customer: customerRef, dedicated_account: dedicatedAccount });
 
 const assignFailed = z.object({
@@ -137,6 +156,7 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
     if (!response.ok || !parsed.data.status) {
       throw new PaymentRejectedError(
         message ?? `Paystack refused the request (${response.status})`,
+        { httpStatus: response.status, providerCode: parsed.data.code },
       );
     }
     return parsed.data;
@@ -239,6 +259,53 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
       }
     },
 
+    async initiateTransfer(request) {
+      const { recipient_code: recipientCode } = read(
+        recipient,
+        await call('POST', '/transferrecipient', {
+          type: 'nuban',
+          name: request.recipient.name,
+          account_number: request.recipient.accountNumber,
+          bank_code: request.recipient.bankCode,
+          currency: request.currency,
+        }),
+        'transfer recipient',
+      );
+      const started = read(
+        transfer,
+        await call('POST', '/transfer', {
+          source: 'balance',
+          amount: toProviderAmount(request.amountMinor),
+          currency: request.currency,
+          recipient: recipientCode,
+          reference: request.reference,
+          reason: request.reason,
+        }),
+        'transfer',
+      );
+      return toTransferResult(started, transferState(started.status));
+    },
+
+    async verifyTransfer(reference) {
+      try {
+        const found = read(
+          transfer,
+          await call('GET', `/transfer/verify/${encodeURIComponent(reference)}`),
+          'transfer',
+        );
+        return toTransferResult(found, transferState(found.status));
+      } catch (error) {
+        // Paystack answers "not found" with a 404 or a 400 coded not_found.
+        if (
+          error instanceof PaymentRejectedError &&
+          (error.httpStatus === 404 || error.providerCode === 'not_found')
+        ) {
+          return null;
+        }
+        throw error;
+      }
+    },
+
     verifyWebhook(rawBody, headers) {
       if (!hasValidSignature(rawBody, headers)) throw new InvalidWebhookSignatureError();
       let json: unknown;
@@ -270,6 +337,51 @@ function toAccount(account: z.output<typeof dedicatedAccount>): CollectionAccoun
     bankName: account.bank.name,
     currency: account.currency,
   };
+}
+
+/**
+ * Paystack transfer statuses: `otp` waits for a dashboard approval (turn transfer OTP off for
+ * automatic payouts), so it stays pending rather than being reported as a failure.
+ */
+function transferState(status: string): TransferResult['state'] {
+  switch (status) {
+    case 'success':
+      return 'successful';
+    case 'failed':
+    case 'abandoned':
+    case 'rejected':
+    case 'blocked':
+      return 'failed';
+    case 'reversed':
+      return 'reversed';
+    default:
+      return 'pending';
+  }
+}
+
+function toTransferResult(
+  data: z.output<typeof transfer>,
+  state: TransferResult['state'],
+): TransferResult {
+  return {
+    reference: data.reference,
+    state,
+    providerTransferCode: data.transfer_code ?? null,
+    feeMinor:
+      data.fee_charged === null || data.fee_charged === undefined ? null : BigInt(data.fee_charged),
+    failureReason:
+      state === 'failed' || state === 'reversed'
+        ? (data.gateway_response ?? 'The bank did not accept the transfer.')
+        : null,
+  };
+}
+
+/** Paystack takes amounts as JSON numbers; ours are bigint and capped far below 2^53. */
+function toProviderAmount(amountMinor: bigint): number {
+  if (amountMinor <= 0n || amountMinor > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError('Transfer amount is out of range');
+  }
+  return Number(amountMinor);
 }
 
 /** Maps a verified webhook onto what PaySplit acts on. Throws if a known event is malformed. */
@@ -313,6 +425,16 @@ export function toPaymentEvent(
         type: 'collection_account.failed',
         customerReference: event.customer.customer_code,
         reason: event.identification?.reason ?? 'The provider could not assign an account.',
+      };
+    }
+    case 'transfer.success':
+    case 'transfer.failed':
+    case 'transfer.reversed': {
+      const state = TRANSFER_EVENTS[eventType];
+      if (!state) throw new Error(`No transfer state for ${eventType}`);
+      return {
+        type: 'transfer.updated',
+        transfer: toTransferResult(transfer.parse(payload), state),
       };
     }
     default:

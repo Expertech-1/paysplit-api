@@ -29,6 +29,28 @@ export interface Bank {
   name: string;
 }
 
+/** A payout from PaySplit's balance at the provider to a bank account. */
+export interface TransferRequest {
+  /** Our unique id for the transfer: repeating it never pays twice. */
+  reference: string;
+  amountMinor: bigint;
+  currency: string;
+  recipient: { name: string; bankCode: string; accountNumber: string };
+  /** Shown to the recipient. */
+  reason: string;
+}
+
+/** The provider's view of a transfer. `pending` means the outcome is not known yet. */
+export interface TransferResult {
+  reference: string;
+  state: 'pending' | 'successful' | 'failed' | 'reversed';
+  providerTransferCode: string | null;
+  /** What the provider charged for it, when it says. */
+  feeMinor: bigint | null;
+  /** For support: the provider's words on a failure. */
+  failureReason: string | null;
+}
+
 /** A webhook whose signature checked out, before it is understood. */
 export interface VerifiedWebhook {
   /** Unique per event at the provider: the same delivery retried has the same key. */
@@ -55,6 +77,7 @@ export type PaymentEvent =
       senderBank: string | null;
       narration: string | null;
     }
+  | { type: 'transfer.updated'; transfer: TransferResult }
   | { type: 'ignored'; reason: string };
 
 /**
@@ -70,15 +93,32 @@ export interface PaymentProvider {
   listBanks(): Promise<Bank[]>;
   /** The account holder's name, or null when the bank has no such account. */
   resolveAccount(bankCode: string, accountNumber: string): Promise<{ accountName: string } | null>;
+  /**
+   * Starts a payout from our balance. Safe to call again with the same reference. Throws
+   * PaymentUnavailableError when the outcome is unknown: verify before trying again.
+   */
+  initiateTransfer(request: TransferRequest): Promise<TransferResult>;
+  /** The transfer with this reference, or null when the provider never received it. */
+  verifyTransfer(reference: string): Promise<TransferResult | null>;
   /** Throws InvalidWebhookSignatureError unless the raw body is signed by the provider. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): VerifiedWebhook;
   toPaymentEvent(webhook: Pick<VerifiedWebhook, 'eventType' | 'payload'>): PaymentEvent;
 }
 
 export class PaymentRejectedError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
+  /** The provider's HTTP status, when it answered with one. */
+  readonly httpStatus: number | undefined;
+  /** The provider's own error code, such as "not_found", when it gave one. */
+  readonly providerCode: string | undefined;
+
+  constructor(
+    message: string,
+    options?: ErrorOptions & { httpStatus?: number; providerCode?: string | undefined },
+  ) {
     super(message, options);
     this.name = 'PaymentRejectedError';
+    this.httpStatus = options?.httpStatus;
+    this.providerCode = options?.providerCode;
   }
 }
 

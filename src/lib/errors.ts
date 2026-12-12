@@ -18,6 +18,11 @@ export type ErrorCode =
   | 'PAYMENTS_UNAVAILABLE'
   | 'ACCOUNT_NOT_FOUND'
   | 'BENEFICIARY_EXISTS'
+  | 'WALLET_NOT_EMPTY'
+  | 'SPLIT_RULE_EXISTS'
+  | 'SALARY_ACCOUNT_REQUIRED'
+  | 'NO_ACTIVE_RULES'
+  | 'NOTHING_TO_SPLIT'
   | 'INTERNAL_ERROR';
 
 /** Field path (e.g. "email") mapped to a human readable message. */

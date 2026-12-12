@@ -117,3 +117,11 @@ export async function listSalaryReceipts(
     .orderBy(desc(salaryReceipts.paidAt))
     .limit(limit);
 }
+
+export async function findSalaryReceiptById(
+  db: Executor,
+  id: string,
+): Promise<SalaryReceipt | undefined> {
+  const [row] = await db.select().from(salaryReceipts).where(eq(salaryReceipts.id, id)).limit(1);
+  return row;
+}

@@ -46,8 +46,10 @@ const UNIQUE_ACCOUNT = 'beneficiaries_user_account_key';
 export function createBeneficiariesService(deps: {
   db: Database;
   banksService: BanksService;
+  /** Removes the beneficiary's split rule in the same transaction as the beneficiary. */
+  onRemoved: (tx: Executor, beneficiary: Beneficiary) => Promise<void>;
 }): BeneficiariesService {
-  const { db, banksService } = deps;
+  const { db, banksService, onRemoved } = deps;
 
   async function assertEmailVerified(userId: string): Promise<void> {
     const user = await findUserById(db, userId);
@@ -158,6 +160,7 @@ export function createBeneficiariesService(deps: {
       const beneficiary = await mustFind(userId, id);
       await db.transaction(async (tx) => {
         if (!(await softDeleteBeneficiary(tx, userId, id, new Date()))) throw notFound();
+        await onRemoved(tx, beneficiary);
         await audit(tx, 'beneficiary.deleted', { userId, context }, beneficiary);
       });
     },

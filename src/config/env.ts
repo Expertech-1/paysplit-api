@@ -86,6 +86,9 @@ const envSchema = z
     PAYSTACK_DVA_BANK: z.string().min(1).default('test-bank'),
     RATE_LIMIT_WEBHOOKS_PER_IP: z.coerce.number().int().positive().default(600),
     RATE_LIMIT_BANK_LOOKUPS_PER_USER: z.coerce.number().int().positive().default(30),
+    // Run Now moves money: a few confirmed runs per 15 minutes is plenty for a person.
+    RATE_LIMIT_SPLIT_RUNS_PER_IP: z.coerce.number().int().positive().default(30),
+    RATE_LIMIT_SPLIT_RUNS_PER_USER: z.coerce.number().int().positive().default(10),
 
     SENTRY_DSN: z.url().optional(),
   })

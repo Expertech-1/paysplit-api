@@ -1,0 +1,24 @@
+{
+  "status": true,
+  "message": "Transfer has been queued",
+  "data": {
+    "transfersessionid": [],
+    "domain": "test",
+    "amount": 5000000,
+    "currency": "NGN",
+    "reference": "5f0f2b9e-0c83-4d55-9b8f-8b1d0c6f6a10",
+    "source": "balance",
+    "source_details": null,
+    "reason": "Monthly upkeep",
+    "status": "pending",
+    "failures": null,
+    "transfer_code": "TRF_v5tip3zx8nna9o78",
+    "titan_code": null,
+    "transferred_at": null,
+    "id": 860703114,
+    "integration": 428626,
+    "recipient": 6788170,
+    "createdAt": "2026-12-11T12:20:02.000Z",
+    "updatedAt": "2026-12-11T12:20:02.000Z"
+  }
+}

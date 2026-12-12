@@ -27,6 +27,23 @@ import {
   createSalaryAccountService,
   type SalaryAccountService,
 } from './modules/salary-accounts/salary-accounts.service.js';
+import { createSplitRulesRouter } from './modules/split-rules/split-rules.routes.js';
+import {
+  createSplitRulesService,
+  removeSplitRuleOfDestination,
+} from './modules/split-rules/split-rules.service.js';
+import { createWalletsRouter } from './modules/wallets/wallets.routes.js';
+import { createWalletsService } from './modules/wallets/wallets.service.js';
+import { createSplitsRouter } from './modules/splits/splits.routes.js';
+import {
+  createSplitsService,
+  enqueueAutomaticSplit,
+  type SplitsService,
+} from './modules/splits/splits.service.js';
+import {
+  createTransfersService,
+  type TransfersService,
+} from './modules/splits/transfers.service.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
 import { buildOpenApiDocument } from './openapi/document.js';
@@ -48,6 +65,9 @@ export interface AppDependencies {
 /** Services the background jobs share with the HTTP app. */
 export interface AppServices {
   salaryAccountService: SalaryAccountService;
+  splitsService: SplitsService;
+  /** Undefined when payments are not configured. */
+  transfersService: TransfersService | undefined;
 }
 
 const JSON_BODY_LIMIT = '100kb';
@@ -56,19 +76,26 @@ const JSON_BODY_LIMIT = '100kb';
 export function createServices(
   deps: Pick<AppDependencies, 'env' | 'db' | 'logger' | 'paymentProvider'>,
 ): AppServices {
+  const { db, logger, paymentProvider } = deps;
+  const webAppUrl = deps.env.WEB_APP_URL;
   return {
     salaryAccountService: createSalaryAccountService({
-      db: deps.db,
-      provider: deps.paymentProvider,
-      logger: deps.logger,
-      webAppUrl: deps.env.WEB_APP_URL,
+      db,
+      provider: paymentProvider,
+      logger,
+      webAppUrl,
+      onSalaryReceived: (tx, receipt) => enqueueAutomaticSplit(tx, receipt.id),
     }),
+    splitsService: createSplitsService({ db, logger }),
+    transfersService:
+      paymentProvider &&
+      createTransfersService({ db, provider: paymentProvider, logger, webAppUrl }),
   };
 }
 
 export function createApp(
   deps: AppDependencies,
-  { salaryAccountService }: AppServices = createServices(deps),
+  { salaryAccountService, splitsService }: AppServices = createServices(deps),
 ): Express {
   const { env, db, logger, signer, verificationRouter, paymentProvider } = deps;
   const app = express();
@@ -84,7 +111,17 @@ export function createApp(
     onApproved: (tx, user) => salaryAccountService.requestAfterKyc(tx, user),
   });
   const banksService = createBanksService({ provider: paymentProvider, logger });
-  const beneficiariesService = createBeneficiariesService({ db, banksService });
+  const beneficiariesService = createBeneficiariesService({
+    db,
+    banksService,
+    onRemoved: (tx, beneficiary) =>
+      removeSplitRuleOfDestination(tx, { beneficiaryId: beneficiary.id }),
+  });
+  const walletsService = createWalletsService({
+    db,
+    onRemoved: (tx, wallet) => removeSplitRuleOfDestination(tx, { walletId: wallet.id }),
+  });
+  const splitRulesService = createSplitRulesService({ db });
   const requireAuth = createRequireAuth(authService);
   const rateLimiters = createRateLimiters(env);
   const openApiDocument = buildOpenApiDocument();
@@ -128,6 +165,17 @@ export function createApp(
   app.use(
     '/v1/beneficiaries',
     createBeneficiariesRouter({ beneficiariesService, requireAuth, lookupsByUser }),
+  );
+  app.use('/v1/wallets', createWalletsRouter({ walletsService, requireAuth }));
+  app.use('/v1/split-rules', createSplitRulesRouter({ splitRulesService, requireAuth }));
+  app.use(
+    '/v1/splits',
+    createSplitsRouter({
+      splitsService,
+      requireAuth,
+      runsByIp: rateLimit(ipRateLimitOptions(env.RATE_LIMIT_SPLIT_RUNS_PER_IP)),
+      runsByUser: rateLimiters.splitRunsByUser,
+    }),
   );
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
   app.use(

@@ -5,6 +5,12 @@ import {
   SALARY_ACCOUNT_OPEN_TOPIC,
   type SalaryAccountService,
 } from '../modules/salary-accounts/salary-accounts.service.js';
+import { SPLIT_AUTOMATIC_TOPIC, type SplitsService } from '../modules/splits/splits.service.js';
+import {
+  TRANSFER_INITIATE_TOPIC,
+  TRANSFER_VERIFY_TOPIC,
+  type TransfersService,
+} from '../modules/splits/transfers.service.js';
 import type { PaymentProvider } from '../ports/payment-provider.js';
 import {
   createProviderEventHandler,
@@ -13,18 +19,36 @@ import {
 import type { OutboxHandler } from './outbox-worker.js';
 
 const openAccountPayload = z.object({ userId: z.uuid() });
+const automaticSplitPayload = z.object({ salaryReceiptId: z.uuid() });
+const transferPayload = z.object({ transferId: z.uuid() });
+const verifyPayload = transferPayload.extend({ check: z.int().positive() });
 
-/** Outbox handlers for payment work: opening salary accounts and acting on webhooks. */
+/**
+ * Outbox handlers for payment work: opening salary accounts, acting on webhooks, splitting
+ * pay-ins and paying beneficiaries.
+ */
 export function createPaymentOutboxHandlers(deps: {
   db: Database;
   logger: Logger;
   provider: PaymentProvider;
   salaryAccountService: SalaryAccountService;
+  splitsService: SplitsService;
+  transfersService: TransfersService;
 }): Record<string, OutboxHandler> {
   return {
     [SALARY_ACCOUNT_OPEN_TOPIC]: async (payload) => {
       await deps.salaryAccountService.open(openAccountPayload.parse(payload).userId);
     },
     [PROVIDER_EVENT_TOPIC]: createProviderEventHandler(deps),
+    [SPLIT_AUTOMATIC_TOPIC]: async (payload) => {
+      await deps.splitsService.runAutomatic(automaticSplitPayload.parse(payload).salaryReceiptId);
+    },
+    [TRANSFER_INITIATE_TOPIC]: async (payload) => {
+      await deps.transfersService.initiate(transferPayload.parse(payload).transferId);
+    },
+    [TRANSFER_VERIFY_TOPIC]: async (payload) => {
+      const { transferId, check } = verifyPayload.parse(payload);
+      await deps.transfersService.verify(transferId, check);
+    },
   };
 }
