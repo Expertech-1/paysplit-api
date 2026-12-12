@@ -129,6 +129,10 @@ const payInFields = {
   id: z.uuid().meta({ description: 'Also the provider reference.' }),
   status: payInStatus,
   failureReason: z.string().nullable(),
+  checkoutUrl: z.url().nullable().meta({
+    description:
+      "While pending: the provider's sandbox checkout. Open it and pay with the gateway's test card; the pay-in is confirmed by the provider's webhook.",
+  }),
   user: person,
   admin: person.omit({ email: true }),
   submitted: moneySchema,

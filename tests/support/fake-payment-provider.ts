@@ -1,5 +1,8 @@
 import { createHmac } from 'node:crypto';
-import { createPaystackPaymentProvider } from '../../src/adapters/paystack/paystack-payment-provider.js';
+import {
+  createHepaidPaymentProvider,
+  HEPAID_SIGNATURE_HEADER,
+} from '../../src/adapters/hepaid/hepaid-payment-provider.js';
 import {
   PaymentRejectedError,
   PaymentUnavailableError,
@@ -13,7 +16,7 @@ import {
   type TransferResult,
 } from '../../src/ports/payment-provider.js';
 
-export const TEST_PAYSTACK_SECRET = 'sk_test_paysplit_integration';
+export const TEST_WEBHOOK_SECRET = 'whsec_paysplit_integration';
 
 type Scripted = CollectionAccountResult | 'rejected' | 'unavailable';
 
@@ -25,28 +28,37 @@ export type TransferScript =
   TransferResult['state'] | 'rejected' | 'unavailable' | 'unavailable_after_create';
 
 /**
- * Scripts the provider's answer to opening an account; webhooks go through the real Paystack
- * adapter, so tests sign them exactly as Paystack does.
+ * Scripts the provider's answer to opening an account; webhooks go through the real HePaid
+ * adapter, so tests sign them exactly as HePaid does.
  */
 export class FakePaymentProvider implements PaymentProvider {
-  readonly name = 'paystack';
+  readonly name = 'hepaid';
   readonly opened: AccountHolder[] = [];
   openResult: Scripted = activeAccount();
-  private readonly paystack = createPaystackPaymentProvider({
-    baseUrl: 'https://api.paystack.co',
-    secretKey: TEST_PAYSTACK_SECRET,
-    preferredBank: 'test-bank',
+  /** Accounts the provider holds, by our opening reference. */
+  readonly collectionAccounts = new Map<string, CollectionAccountResult>();
+  private readonly hepaid = createHepaidPaymentProvider({
+    baseUrl: 'https://hepaid.invalid',
+    secretKey: 'hp_test_sk_paysplit_integration',
+    webhookSecret: TEST_WEBHOOK_SECRET,
   });
 
   openCollectionAccount(holder: AccountHolder): Promise<CollectionAccountResult> {
     this.opened.push(holder);
+    const existing = this.collectionAccounts.get(holder.reference);
+    if (existing) return Promise.resolve(existing);
     if (this.openResult === 'rejected') {
-      return Promise.reject(new PaymentRejectedError('Customer needs to be validated'));
+      return Promise.reject(new PaymentRejectedError('Customer BVN could not be validated'));
     }
     if (this.openResult === 'unavailable') {
       return Promise.reject(new PaymentUnavailableError('fake outage'));
     }
+    this.collectionAccounts.set(holder.reference, this.openResult);
     return Promise.resolve(this.openResult);
+  }
+
+  findCollectionAccount(reference: string): Promise<CollectionAccountResult | null> {
+    return Promise.resolve(this.collectionAccounts.get(reference) ?? null);
   }
 
   /** Bank code → account number → holder name. */
@@ -135,8 +147,7 @@ export class FakePaymentProvider implements PaymentProvider {
   readonly testPayInRequests: TestPayInRequest[] = [];
   /** How the next test pay-in request goes, as for transfers. */
   testPayInScript:
-    TestPayInResult['state'] | 'rejected' | 'unavailable' | 'unavailable_after_create' =
-    'successful';
+    TestPayInResult['state'] | 'rejected' | 'unavailable' | 'unavailable_after_create' = 'pending';
 
   startTestPayIn(request: TestPayInRequest): Promise<TestPayInResult> {
     this.testPayInRequests.push(request);
@@ -148,11 +159,12 @@ export class FakePaymentProvider implements PaymentProvider {
     const script = this.testPayInScript;
     if (script === 'rejected') return Promise.reject(new PaymentRejectedError('Invalid amount'));
     if (script === 'unavailable') return Promise.reject(new PaymentUnavailableError('timeout'));
-    const state = script === 'unavailable_after_create' ? 'successful' : script;
+    const state = script === 'unavailable_after_create' ? 'pending' : script;
     const created = {
       request,
       reference: request.reference,
       state,
+      checkoutUrl: state === 'pending' ? checkoutUrl(request.reference) : null,
       failureReason: state === 'failed' ? 'Declined' : null,
     };
     this.testPayIns.set(request.reference, created);
@@ -167,14 +179,15 @@ export class FakePaymentProvider implements PaymentProvider {
   }
 
   verifyWebhook: PaymentProvider['verifyWebhook'] = (rawBody, headers) =>
-    this.paystack.verifyWebhook(rawBody, headers);
+    this.hepaid.verifyWebhook(rawBody, headers);
 
   toPaymentEvent: PaymentProvider['toPaymentEvent'] = (webhook) =>
-    this.paystack.toPaymentEvent(webhook);
+    this.hepaid.toPaymentEvent(webhook);
 
   reset(): void {
     this.openResult = activeAccount();
     this.opened.length = 0;
+    this.collectionAccounts.clear();
     this.bankLookupsDown = false;
     this.lookups.length = 0;
     this.transfers.clear();
@@ -184,27 +197,34 @@ export class FakePaymentProvider implements PaymentProvider {
     this.testMode = true;
     this.testPayIns.clear();
     this.testPayInRequests.length = 0;
-    this.testPayInScript = 'successful';
+    this.testPayInScript = 'pending';
   }
 }
-
-export const CUSTOMER_CODE = 'CUS_test_ada';
 
 export function activeAccount(accountNumber = '9930000737'): CollectionAccountResult {
   return {
     status: 'active',
-    customerReference: CUSTOMER_CODE,
     account: {
-      providerAccountId: '253',
+      providerAccountId: '0192e0a1-0b6c-7a10-8000-0a1b2c3d4e20',
       accountNumber,
-      accountName: 'PAYSPLIT/ADA OKAFOR',
-      bankName: 'Test Bank',
+      accountName: 'Ada Okafor',
+      bankName: 'Wema bank',
       currency: 'NGN',
     },
   };
 }
 
-/** The legacy x-paystack-signature header for a body. */
-export function paystackSignature(body: string): string {
-  return createHmac('sha512', TEST_PAYSTACK_SECRET).update(body).digest('hex');
+export function checkoutUrl(reference: string): string {
+  return `https://checkout.hepaid.invalid/pay/${reference}`;
 }
+
+/** The HePaid-Signature header for a body, signed now. */
+export function hepaidSignature(body: string, at = new Date()): string {
+  const timestamp = Math.floor(at.getTime() / 1000);
+  const signature = createHmac('sha256', TEST_WEBHOOK_SECRET)
+    .update(`${timestamp}.${body}`)
+    .digest('hex');
+  return `t=${timestamp},v1=${signature}`;
+}
+
+export { HEPAID_SIGNATURE_HEADER };

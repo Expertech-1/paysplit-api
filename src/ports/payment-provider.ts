@@ -1,9 +1,20 @@
-/** Who a collection (virtual) account is opened for. Phone is E.164. */
+/** A national identity number the provider checks the account holder against. */
+export interface HolderIdentity {
+  type: 'bvn' | 'nin';
+  /** Eleven digits. Passed through to the provider; PaySplit never stores it. */
+  number: string;
+}
+
+/** Who a collection (virtual) account is opened for. */
 export interface AccountHolder {
+  /** Our unique id for this opening: repeating it never opens a second account. */
+  reference: string;
+  /** Our user id, so the provider keeps one customer record per user. */
+  userId: string;
   email: string;
   firstName: string;
   lastName: string;
-  phoneNumber: string;
+  identity: HolderIdentity;
 }
 
 /** A bank account number that receives money for one PaySplit user. */
@@ -16,12 +27,13 @@ export interface CollectionAccount {
 }
 
 /**
- * The provider's answer to opening a collection account. `pending` means the provider assigns
- * the account later and says so through a webhook.
+ * The provider's view of a collection account. `pending` means the provider is still reserving
+ * it: ask again later with the same reference.
  */
 export type CollectionAccountResult =
-  | { status: 'active'; customerReference: string; account: CollectionAccount }
-  | { status: 'pending'; customerReference: string };
+  | { status: 'active'; account: CollectionAccount }
+  | { status: 'pending' }
+  | { status: 'failed'; reason: string };
 
 /** A bank users can pay into, by the provider's bank code. */
 export interface Bank {
@@ -52,22 +64,25 @@ export interface TransferResult {
 }
 
 /**
- * A test-mode pay-in (FR-32): the provider charges its own test instrument and pays the amount in
- * for the payer, then confirms it with a pay-in webhook like any other.
+ * A test-mode pay-in (FR-32): a hosted checkout in the provider's sandbox, paid with the
+ * gateway's test card, then confirmed with a pay-in webhook like any other.
  */
 export interface TestPayInRequest {
-  /** Our unique id for the pay-in: repeating it never charges twice. */
+  /** Our unique id for the pay-in: repeating it never creates a second payment. */
   reference: string;
   amountMinor: bigint;
   currency: string;
-  /** The collection account holder's email, which the provider knows them by. */
-  payerEmail: string;
+  payer: { email: string; name: string };
+  /** Where the checkout sends the admin back to once paid. */
+  returnUrl: string;
 }
 
 /** The provider's view of a test pay-in. Only the webhook confirms the money arrived. */
 export interface TestPayInResult {
   reference: string;
   state: 'pending' | 'successful' | 'failed';
+  /** The sandbox checkout page that pays it, while it can still be paid. */
+  checkoutUrl: string | null;
   /** For support: the provider's words on a failure. */
   failureReason: string | null;
 }
@@ -82,12 +97,11 @@ export interface VerifiedWebhook {
 
 /** What a webhook means to PaySplit. Events PaySplit does not act on are `ignored`. */
 export type PaymentEvent =
-  | { type: 'collection_account.assigned'; customerReference: string; account: CollectionAccount }
-  | { type: 'collection_account.failed'; customerReference: string; reason: string }
   | {
       type: 'pay_in.succeeded';
       /** A bank transfer into a collection account, or a test pay-in we started. */
       origin: 'collection_account' | 'admin_test';
+      /** The collection account's reference (ours); for a test pay-in, the pay-in's reference. */
       customerReference: string;
       /** The provider's unique reference for the payment. */
       reference: string;
@@ -104,14 +118,16 @@ export type PaymentEvent =
   | { type: 'ignored'; reason: string };
 
 /**
- * Payments for one region (Paystack for Nigeria). Adapters throw PaymentRejectedError when the
+ * Payments for one region (HePaid for Nigeria). Adapters throw PaymentRejectedError when the
  * provider refuses a request for good (retrying cannot help) and PaymentUnavailableError when
  * there is no answer (outage, timeout, bad credentials), which is safe to retry.
  */
 export interface PaymentProvider {
   readonly name: string;
-  /** Idempotent: returns the holder's existing account when the provider already has one. */
+  /** Idempotent by the holder's reference: repeating it returns the same account. */
   openCollectionAccount(holder: AccountHolder): Promise<CollectionAccountResult>;
+  /** The account opened with this reference, or null when the provider never received it. */
+  findCollectionAccount(reference: string): Promise<CollectionAccountResult | null>;
   /** Banks that accept transfers to account numbers, sorted by name. */
   listBanks(): Promise<Bank[]>;
   /** The account holder's name, or null when the bank has no such account. */

@@ -13,13 +13,14 @@ import {
   users,
 } from '../../src/db/schema/index.js';
 import { seedAdmin } from '../../src/modules/admin/seed-admin.js';
-import { deliverWebhook, webhookBody } from '../support/paystack-webhooks.js';
+import { checkoutUrl } from '../support/fake-payment-provider.js';
+import { deliverWebhook, salaryPaymentBody, webhookBody } from '../support/hepaid-webhooks.js';
 import {
   login,
   newUser,
   PASSWORD,
   registerAndVerify,
-  signUpWithApprovedKyc,
+  signUpWithSalaryAccount,
   useTestApp,
 } from '../support/test-app.js';
 
@@ -52,8 +53,7 @@ async function signInAdmin(): Promise<Client> {
 
 /** A KYC-approved customer with an active salary account. */
 async function readyCustomer(user = newUser()): Promise<{ client: Client; id: string }> {
-  const client = as(await signUpWithApprovedKyc(ctx, user));
-  await ctx.runPaymentJobs();
+  const client = as(await signUpWithSalaryAccount(ctx, user));
   const me = await client.get('/v1/me').expect(200);
   return { client, id: me.body.id as string };
 }
@@ -66,7 +66,7 @@ function startPayIn(admin: Client, userId: string, amountMinor = '25000000') {
 async function confirmTestPayIn(reference: string, amount = 25_000_000) {
   await deliverWebhook(
     ctx.app,
-    webhookBody('charge-success-test-pay-in', { reference, amount }),
+    webhookBody('payment-succeeded-test-pay-in', { id: `payment-${reference}`, reference, amount }),
   ).expect(200);
   await ctx.runPaymentJobs();
 }
@@ -108,7 +108,7 @@ describe('admin overview and users', () => {
     const admin = await signInAdmin();
     await readyCustomer();
     await registerAndVerify(ctx, newUser({ email: 'bola@example.com', firstName: 'Bola' }));
-    await deliverWebhook(ctx.app, webhookBody('charge-success-dedicated-nuban')).expect(200);
+    await deliverWebhook(ctx.app, await salaryPaymentBody(ctx.db)).expect(200);
     await ctx.runPaymentJobs();
 
     const overview = await admin.get('/v1/admin/overview').expect(200);
@@ -201,7 +201,7 @@ describe('admin test pay-ins', () => {
     ).body as { id: string };
     await client.post(`/v1/split-rules/${rule.id}/activate`).expect(200);
     // This month's automatic split has already run: a test pay-in is still split on its own.
-    await deliverWebhook(ctx.app, webhookBody('charge-success-dedicated-nuban')).expect(200);
+    await deliverWebhook(ctx.app, await salaryPaymentBody(ctx.db)).expect(200);
     await ctx.runPaymentJobs();
 
     const idempotencyKey = randomUUID();
@@ -225,13 +225,15 @@ describe('admin test pay-ins', () => {
         reference: payInId,
         amountMinor: 25_000_000n,
         currency: 'NGN',
-        payerEmail: 'ada@example.com',
+        payer: { email: 'ada@example.com', name: 'Ada Okafor' },
+        returnUrl: `http://localhost:3000/admin/pay-ins/${payInId}`,
       },
     ]);
-    // The charge was taken, but only the webhook confirms the money arrived.
-    expect((await admin.get(`/v1/admin/pay-ins/${payInId}`).expect(200)).body.status).toBe(
-      'pending',
-    );
+    // The admin pays the sandbox checkout; only the webhook confirms the money arrived.
+    expect((await admin.get(`/v1/admin/pay-ins/${payInId}`).expect(200)).body).toMatchObject({
+      status: 'pending',
+      checkoutUrl: checkoutUrl(payInId),
+    });
 
     await confirmTestPayIn(payInId);
     await confirmTestPayIn(payInId);
@@ -239,6 +241,7 @@ describe('admin test pay-ins', () => {
     const payIn = await admin.get(`/v1/admin/pay-ins/${payInId}`).expect(200);
     expect(payIn.body).toMatchObject({
       status: 'confirmed',
+      checkoutUrl: null,
       confirmed: { amountMinor: '25000000', currency: 'NGN' },
       split: {
         trigger: 'admin_test',
@@ -387,7 +390,7 @@ describe('admin test pay-ins', () => {
     await confirmTestPayIn(randomUUID());
     await deliverWebhook(
       ctx.app,
-      webhookBody('charge-success-test-pay-in', { id: 1, reference: 'not-a-uuid' }),
+      webhookBody('payment-succeeded-test-pay-in', { id: 'payment-1', reference: 'not-a-uuid' }),
     ).expect(200);
     await ctx.runPaymentJobs();
     const events = await ctx.db.select().from(providerEvents);
@@ -411,7 +414,7 @@ describe('admin salary payments, audit log and settings', () => {
   it('lists and filters salary payments and opens one', async () => {
     const admin = await signInAdmin();
     const { id } = await readyCustomer();
-    await deliverWebhook(ctx.app, webhookBody('charge-success-dedicated-nuban')).expect(200);
+    await deliverWebhook(ctx.app, await salaryPaymentBody(ctx.db)).expect(200);
     const payInId = (await startPayIn(admin, id).expect(201)).body.id as string;
     await ctx.runPaymentJobs();
     await confirmTestPayIn(payInId);
@@ -427,7 +430,7 @@ describe('admin salary payments, audit log and settings', () => {
     ]);
     const byReference = await admin
       .get('/v1/admin/salary-receipts')
-      .query({ search: '1640115246' })
+      .query({ search: '01a26b01-7c3e' })
       .expect(200);
     expect(byReference.body.receipts).toEqual([
       expect.objectContaining({

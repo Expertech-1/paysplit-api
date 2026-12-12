@@ -3,12 +3,12 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { transfers } from '../../src/db/schema/index.js';
 import { lagosDayOf } from '../../src/core/time/lagos.js';
-import { deliverWebhook, webhookBody } from '../support/paystack-webhooks.js';
+import { deliverWebhook, salaryPaymentBody, webhookBody } from '../support/hepaid-webhooks.js';
 import {
   login,
   newUser,
   registerAndVerify,
-  signUpWithApprovedKyc,
+  signUpWithSalaryAccount,
   useTestApp,
 } from '../support/test-app.js';
 
@@ -84,17 +84,15 @@ interface Summary {
 }
 
 async function readyUser() {
-  const client = as(await signUpWithApprovedKyc(ctx, newUser()));
-  await ctx.runPaymentJobs();
-  return client;
+  return as(await signUpWithSalaryAccount(ctx, newUser()));
 }
 
 async function payIn() {
-  await deliverWebhook(ctx.app, webhookBody('charge-success-dedicated-nuban')).expect(200);
+  await deliverWebhook(ctx.app, await salaryPaymentBody(ctx.db)).expect(200);
   await ctx.runPaymentJobs();
 }
 
-async function transferWebhook(name: string, id = 860703114) {
+async function transferWebhook(name: string, id = 'transfer-1') {
   const [transfer] = await ctx.db.select().from(transfers);
   if (!transfer) throw new Error('No transfer');
   await deliverWebhook(ctx.app, webhookBody(name, { reference: transfer.id, id })).expect(200);
@@ -224,7 +222,7 @@ describe('transaction history', () => {
 
   it('shows the provider reference and fee of a settled transfer', async () => {
     const { client } = await splitUser();
-    await transferWebhook('transfer-success');
+    await transferWebhook('transfer-succeeded');
 
     const row = byType((await client.list()).transactions, 'beneficiary_transfer');
     const detail = (await client.get(`/v1/transactions/${row?.id ?? ''}`).expect(200)).body;
@@ -234,7 +232,7 @@ describe('transaction history', () => {
       fee: { amountMinor: '2500' },
       statusNote: null,
     });
-    expect(detail.providerReference).toMatch(/^TRF_/);
+    expect(detail.providerReference).toBe('transfer-1');
     expect(detail.completedAt).not.toBeNull();
   });
 

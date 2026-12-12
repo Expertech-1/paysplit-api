@@ -32,7 +32,10 @@ import {
 } from './admin-pay-ins.repository.js';
 import type { AdminPayInDto, AdminPayInSummaryDto, PayInEligibilityDto } from './admin.schemas.js';
 
-/** Outbox topic: send a queued test pay-in to the provider. Payload { payInId }. */
+/**
+ * Outbox topic: create a queued test pay-in at the provider, which answers with a sandbox
+ * checkout the admin pays. Payload { payInId }.
+ */
 export const ADMIN_PAY_IN_START_TOPIC = 'admin_pay_in.start';
 /** Outbox topic: check a pending pay-in with the provider. Payload { payInId, check }. */
 export const ADMIN_PAY_IN_VERIFY_TOPIC = 'admin_pay_in.verify';
@@ -119,8 +122,10 @@ export function createAdminPayInsService(deps: {
   /** Undefined when payments are not configured. */
   provider: PaymentProvider | undefined;
   logger: Logger;
+  /** The admin's checkout returns to the pay-in's page in the web app. */
+  webAppUrl: string;
 }): AdminPayInsService {
-  const { db, provider, logger } = deps;
+  const { db, provider, logger, webAppUrl } = deps;
 
   function requireTestProvider(): PaymentProvider {
     if (!provider) {
@@ -198,8 +203,11 @@ export function createAdminPayInsService(deps: {
         await fail(tx, current, result.failureReason ?? 'The provider refused the pay-in.');
         return;
       }
-      if (current.status === 'queued') {
-        await updateOpenAdminPayIn(tx, payIn.id, { status: 'pending' });
+      if (current.status === 'queued' || result.checkoutUrl !== current.checkoutUrl) {
+        await updateOpenAdminPayIn(tx, payIn.id, {
+          status: 'pending',
+          checkoutUrl: result.checkoutUrl,
+        });
       }
       if (check <= MAX_PAY_IN_CHECKS) {
         await enqueueOutboxMessage(
@@ -214,21 +222,30 @@ export function createAdminPayInsService(deps: {
     });
   }
 
-  /** Sends the charge. A refusal for a reference the provider already has means it got it. */
-  async function charge(payments: PaymentProvider, payIn: AdminPayIn, payerEmail: string) {
+  /**
+   * Creates the sandbox payment. A refusal for a reference the provider already has means it
+   * got it.
+   */
+  async function charge(payments: PaymentProvider, payIn: AdminPayIn, payer: User) {
     try {
       return await payments.startTestPayIn({
         reference: payIn.id,
         amountMinor: payIn.amountMinor,
         currency: payIn.currency,
-        payerEmail,
+        payer: { email: payer.email, name: `${payer.firstName} ${payer.lastName}` },
+        returnUrl: `${webAppUrl}/admin/pay-ins/${payIn.id}`,
       });
     } catch (error) {
       if (!(error instanceof PaymentRejectedError)) throw error;
       const known = await payments.verifyTestPayIn(payIn.id);
       if (known) return known;
       logger.warn({ payInId: payIn.id, err: error }, 'Provider refused a test pay-in');
-      return { reference: payIn.id, state: 'failed' as const, failureReason: error.message };
+      return {
+        reference: payIn.id,
+        state: 'failed' as const,
+        checkoutUrl: null,
+        failureReason: error.message,
+      };
     }
   }
 
@@ -319,7 +336,7 @@ export function createAdminPayInsService(deps: {
       const claimed = await claimAdminPayInSubmission(db, payIn.id);
       const result =
         (!claimed && (await provider.verifyTestPayIn(payIn.id))) ||
-        (await charge(provider, payIn, user.email));
+        (await charge(provider, payIn, user));
       await settle(payIn, result, 1);
       logger.info({ payInId, state: result.state }, 'Test pay-in sent');
     },

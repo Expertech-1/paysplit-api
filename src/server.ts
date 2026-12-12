@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/node';
 import { createPremblyVerificationProvider } from './adapters/prembly/prembly-verification-provider.js';
-import { createPaystackPaymentProvider } from './adapters/paystack/paystack-payment-provider.js';
-import { createResendEmailProvider } from './adapters/resend/resend-email-provider.js';
+import { createHepaidPaymentProvider } from './adapters/hepaid/hepaid-payment-provider.js';
+import { createZeptomailEmailProvider } from './adapters/zeptomail/zeptomail-email-provider.js';
 import { createVerificationRouter } from './adapters/router.js';
 import { createApp, createServices } from './app.js';
 import { loadEnv } from './config/env.js';
@@ -41,16 +41,17 @@ const verificationRouter = createVerificationRouter(
 if (!env.PREMBLY_API_KEY) {
   logger.warn('PREMBLY_API_KEY not set: KYC checks answer 503 until it is');
 }
-const paymentProvider = env.PAYSTACK_SECRET_KEY
-  ? createPaystackPaymentProvider({
-      baseUrl: env.PAYSTACK_BASE_URL,
-      secretKey: env.PAYSTACK_SECRET_KEY,
-      webhookSigningSecret: env.PAYSTACK_WEBHOOK_SECRET,
-      preferredBank: env.PAYSTACK_DVA_BANK,
+const paymentProvider = env.HEPAID_SECRET_KEY
+  ? createHepaidPaymentProvider({
+      baseUrl: env.HEPAID_BASE_URL,
+      secretKey: env.HEPAID_SECRET_KEY,
+      webhookSecret: env.HEPAID_WEBHOOK_SECRET,
     })
   : undefined;
 if (!paymentProvider) {
-  logger.warn('PAYSTACK_SECRET_KEY not set: salary accounts and webhooks answer 503 until it is');
+  logger.warn('HEPAID_SECRET_KEY not set: salary accounts and webhooks answer 503 until it is');
+} else if (!env.HEPAID_WEBHOOK_SECRET) {
+  logger.warn('HEPAID_WEBHOOK_SECRET not set: every HePaid webhook is refused until it is');
 }
 const deps = { env, db, logger, signer, verificationRouter, paymentProvider };
 const services = createServices(deps);
@@ -58,13 +59,17 @@ const app = createApp(deps, services);
 
 // Each topic is delivered only once its provider is configured; until then it waits queued.
 const outboxHandlers: Record<string, OutboxHandler> = {};
-if (env.RESEND_API_KEY && env.EMAIL_FROM) {
+if (env.ZEPTOMAIL_TOKEN && env.EMAIL_FROM) {
   outboxHandlers[EMAIL_SEND_TOPIC] = createEmailOutboxHandler(
-    createResendEmailProvider({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }),
+    createZeptomailEmailProvider({
+      token: env.ZEPTOMAIL_TOKEN,
+      fromAddress: env.EMAIL_FROM,
+      fromName: env.EMAIL_FROM_NAME,
+    }),
   );
 } else {
   logger.warn(
-    'RESEND_API_KEY or EMAIL_FROM not set: emails stay queued in the outbox until they are',
+    'ZEPTOMAIL_TOKEN or EMAIL_FROM not set: emails stay queued in the outbox until they are',
   );
 }
 if (paymentProvider && services.transfersService) {

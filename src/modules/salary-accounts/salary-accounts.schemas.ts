@@ -1,5 +1,19 @@
 import { z } from 'zod';
 import { moneySchema } from '../../openapi/common.js';
+import { elevenDigits, identityNumberType } from '../kyc/kyc.schemas.js';
+
+export const openSalaryAccountBody = z
+  .object({
+    idType: identityNumberType.meta({
+      description: 'The ID type the user verified in KYC (see GET /v1/kyc identity.type).',
+    }),
+    idNumber: elevenDigits.meta({
+      description:
+        'The number the user verified in KYC. The provider needs it to open the account; PaySplit passes it through and never stores it.',
+    }),
+  })
+  .strict()
+  .meta({ id: 'OpenSalaryAccountRequest' });
 
 export const salaryReceiptSchema = z
   .object({
@@ -21,7 +35,7 @@ export const salaryAccountSchema = z
   .object({
     status: z.enum(['not_requested', 'pending', 'active', 'failed']).meta({
       description:
-        'not_requested: KYC not approved yet or never asked. pending: the provider is opening it. failed: ask again with POST.',
+        'not_requested: never asked (needs approved KYC). pending: the provider is opening it. failed: ask again with POST.',
     }),
     account: z
       .object({

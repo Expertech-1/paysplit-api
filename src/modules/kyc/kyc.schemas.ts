@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { countryCode } from '../users/users.schemas.js';
 
-const identityNumberType = z.enum(['bvn', 'nin']).meta({ id: 'IdentityNumberType' });
+export const identityNumberType = z.enum(['bvn', 'nin']).meta({ id: 'IdentityNumberType' });
 
 export const kycStatusSchema = z
   .object({
@@ -34,7 +34,7 @@ export const kycStatusSchema = z
 
 export type KycStatusDto = z.infer<typeof kycStatusSchema>;
 
-const elevenDigits = z
+export const elevenDigits = z
   .string()
   .trim()
   .regex(/^\d{11}$/, { error: 'Enter the 11-digit number.' });

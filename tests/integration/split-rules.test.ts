@@ -5,6 +5,7 @@ import {
   login,
   newUser,
   registerAndVerify,
+  KYC_IDENTITY,
   signUpWithApprovedKyc,
   useTestApp,
 } from '../support/test-app.js';
@@ -14,6 +15,8 @@ const ctx = useTestApp();
 function as(accessToken: string) {
   const auth = { Authorization: `Bearer ${accessToken}` };
   return {
+    openSalaryAccount: () =>
+      request(ctx.app).post('/v1/salary-account').set(auth).send(KYC_IDENTITY),
     createWallet: async (name = 'Savings') =>
       (
         await request(ctx.app)
@@ -174,9 +177,9 @@ describe('split rules', () => {
         })
         .expect(201)
     ).body;
-    // Approved KYC opens the salary account through the outbox; until then the rule waits on it.
+    // Until the user opens the salary account, the rule waits on it.
     expect(rule.blockedReason).toBe('salary_account_required');
-    await ctx.runPaymentJobs();
+    await client.openSalaryAccount().expect(202);
 
     expect((await client.activate(rule.id).expect(200)).body).toMatchObject({
       status: 'active',

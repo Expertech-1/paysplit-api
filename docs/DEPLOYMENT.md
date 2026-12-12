@@ -54,32 +54,34 @@ On your own computer, in this repo: `pnpm install && pnpm keys:generate`. It pri
 Paste each value without the surrounding quotes into Render below. Keep them out of chat, commits
 and screenshots.
 
-### 4. Resend
+### 4. ZeptoMail (email)
 
-Create an API key with sending access. Until you verify a domain, Resend only delivers mail from
-`onboarding@resend.dev` to your own Resend account email, so use
-`EMAIL_FROM=PaySplit <onboarding@resend.dev>` for now.
+The brief issues a ZeptoMail account (SMTP user `emailapikey`). Render's free plan blocks outbound
+SMTP ports, so the API sends through ZeptoMail's HTTPS email API with the same credential: the
+SMTP password is the send mail token. Set `ZEPTOMAIL_TOKEN` to it and `EMAIL_FROM` to a bare
+address on the issued domain (for example `paysplit@talentnation.ai`); `EMAIL_FROM_NAME`
+defaults to `PaySplit`. Never paste the token into chat, commits or screenshots.
 
 ### 5. Render
 
 1. **New > Blueprint**, pick `Expertech-1/paysplit-api`. Render reads `render.yaml` and asks for:
 
-   | Key                       | Value                                                    |
-   | ------------------------- | -------------------------------------------------------- |
-   | `DATABASE_URL`            | the API URL (`paysplit_api.<ref>`)                       |
-   | `DATABASE_CA_CERT`        | the CA certificate contents                              |
-   | `WEB_APP_URL`             | the Vercel URL, e.g. `https://paysplit-web.vercel.app`   |
-   | `JWT_PRIVATE_KEY`         | from `pnpm keys:generate`                                |
-   | `JWT_PUBLIC_KEY`          | from `pnpm keys:generate`                                |
-   | `JWT_KEY_ID`              | from `pnpm keys:generate`                                |
-   | `RESEND_API_KEY`          | the Resend key                                           |
-   | `EMAIL_FROM`              | `PaySplit <onboarding@resend.dev>`                       |
-   | `PROXY_SHARED_SECRET`     | `openssl rand -hex 32`; set the same value on Vercel     |
-   | `PREMBLY_API_KEY`         | Prembly sandbox secret key (see below)                   |
-   | `PREMBLY_APP_ID`          | optional; only if your Prembly dashboard shows an app id |
-   | `PAYSTACK_SECRET_KEY`     | Paystack **test** secret key, `sk_test_...` (see below)  |
-   | `PAYSTACK_WEBHOOK_SECRET` | optional; Paystack `whsec_...` signing secret            |
-   | `SENTRY_DSN`              | optional; leave empty                                    |
+   | Key                     | Value                                                    |
+   | ----------------------- | -------------------------------------------------------- |
+   | `DATABASE_URL`          | the API URL (`paysplit_api.<ref>`)                       |
+   | `DATABASE_CA_CERT`      | the CA certificate contents                              |
+   | `WEB_APP_URL`           | the Vercel URL, e.g. `https://paysplit-web.vercel.app`   |
+   | `JWT_PRIVATE_KEY`       | from `pnpm keys:generate`                                |
+   | `JWT_PUBLIC_KEY`        | from `pnpm keys:generate`                                |
+   | `JWT_KEY_ID`            | from `pnpm keys:generate`                                |
+   | `ZEPTOMAIL_TOKEN`       | the ZeptoMail SMTP password from the brief               |
+   | `EMAIL_FROM`            | a bare address on the brief's domain                     |
+   | `PROXY_SHARED_SECRET`   | `openssl rand -hex 32`; set the same value on Vercel     |
+   | `PREMBLY_API_KEY`       | Prembly sandbox secret key (see below)                   |
+   | `PREMBLY_APP_ID`        | optional; only if your Prembly dashboard shows an app id |
+   | `HEPAID_SECRET_KEY`     | HePaid **test** secret key, `hp_test_sk_...` (see below) |
+   | `HEPAID_WEBHOOK_SECRET` | HePaid webhook signing secret, `whsec_...` (see below)   |
+   | `SENTRY_DSN`            | optional; leave empty                                    |
 
    If the Vercel URL is not known yet, enter a placeholder such as `https://example.com` and
    change it once Vercel gives you the URL (the API refuses to start without a valid https URL).
@@ -100,26 +102,25 @@ browser widget, which PaySplit does not use. Older accounts also show an **app i
 `PREMBLY_APP_ID` only if yours does. Add the key on Render under **Environment** before deploying
 a build that includes KYC: the API refuses to start in production without it. Sandbox test BVN: `54651333604`.
 
-### 8. Paystack (salary accounts and pay-ins)
+### 8. HePaid (salary accounts, payouts and pay-ins)
 
-1. In the Paystack dashboard, stay in **Test mode** and open **Settings > API Keys & Webhooks**.
-   Copy the **Test Secret Key** (`sk_test_...`) into `PAYSTACK_SECRET_KEY` on Render. Add it
-   before deploying a build that includes payments: the API refuses to start in production
-   without it.
-2. On the same page set the **Test Webhook URL** to
-   `https://<service>.onrender.com/webhooks/paystack` and save.
-3. Optional: if the dashboard offers a **webhook signing secret** (`whsec_...`), generate it and
-   set `PAYSTACK_WEBHOOK_SECRET`. The API then accepts only the timestamped `Paystack-Signature`
-   header. Without it the API checks the `x-paystack-signature` header, which Paystack signs
-   with the secret key.
-4. Test mode opens accounts at Paystack's `test-bank` (`PAYSTACK_DVA_BANK`). To pay a salary in,
-   send a transfer to the account number shown in PaySplit from Paystack's demo bank,
-   https://demobank.paystackintegrations.com/ (test account and PIN are in Paystack's "Test
-   payments" docs). The webhook credits the salary account within seconds.
-
-Dedicated accounts must be enabled on the Paystack business. If opening an account fails with
-a message about customer validation, the business category needs identity validation; the
-failure reason is stored on `salary_accounts.failure_reason`.
+1. Set `HEPAID_SECRET_KEY` on Render to the HePaid test secret key (`hp_test_sk_...`) issued with
+   the brief. The API refuses to start in production without it.
+2. In the HePaid console (**Products > your product > Webhooks > Add endpoint**, mode **Test**),
+   add `https://<service>.onrender.com/webhooks/hepaid`. Copy the `whsec_...` signing secret,
+   shown once, into `HEPAID_WEBHOOK_SECRET`. Without it every webhook is refused, so pay-ins and
+   transfer outcomes are never confirmed. **Send test** delivers a `ping`, which the API stores
+   and ignores.
+3. A customer opens their salary account from the dashboard after KYC by entering the BVN or NIN
+   they verified: HePaid's Nigerian gateway (Monnify) needs it to reserve the account. The API
+   checks it against the last four digits KYC kept, passes it to HePaid and never stores it.
+   Monnify allows one account per customer identity.
+4. To pay a salary in, send a transfer to the account's **Wema** number from Monnify's bank
+   simulator, https://websim.sdk.monnify.com/?#/bankingapp. The `virtual_account.credited`
+   webhook credits the salary account and starts the split.
+5. Payouts come from the HePaid product balance, with HePaid's fee added on top. The test key
+   belongs to a product other candidates also use: events for their accounts and payments reach
+   the webhook too and are ignored because their references are not ours.
 
 ### 9. Admin account and test pay-ins
 
@@ -135,10 +136,10 @@ ADMIN_LAST_NAME=Admin ADMIN_PHONE_NUMBER=08031234567 pnpm admin:seed
 The admin signs in on the web app's `/login` (admins land on `/admin`) and can reset the password through the normal
 forgot-password email.
 
-Admin test pay-ins (FR-32) need the Paystack **test** secret key: the API charges Paystack's
-published test card (`4084 0840 8408 4081`, no PIN or OTP) for the user, with our pay-in id as
-the reference. Paystack then sends the usual `charge.success` webhook, which confirms the pay-in
-and runs the user's split. With a live key, test pay-ins answer 409.
+Admin test pay-ins (FR-32) need the HePaid **test** key: the API creates a hosted checkout in
+HePaid's sandbox with our pay-in id as the reference, and the admin page shows a **Pay in the
+sandbox** link. Pay it with the gateway's test card; HePaid then sends `payment.succeeded`, which
+confirms the pay-in and runs the user's split. With a live key, test pay-ins answer 409.
 
 ## Later changes
 

@@ -22,8 +22,11 @@ export interface TestContext {
   /** The Nigerian payment provider; script its answers per test. */
   payments: FakePaymentProvider;
   services: AppServices;
-  /** Runs queued payment work (account opening, webhooks) until none is due. */
-  runPaymentJobs(): Promise<void>;
+  /**
+   * Runs queued payment work (account checks, webhooks) until none is due, as if `aheadMs` had
+   * passed.
+   */
+  runPaymentJobs(aheadMs?: number): Promise<void>;
 }
 
 const TABLES = [
@@ -61,12 +64,12 @@ export function useTestApp(overrides: NodeJS.ProcessEnv = {}): TestContext {
   const payments = new FakePaymentProvider();
   const logger = createLogger(env);
   const context = { db, verification, payments } as TestContext;
-  context.runPaymentJobs = async () => {
+  context.runPaymentJobs = async (aheadMs = 0) => {
     const worker = createOutboxWorker({
       db,
       logger,
       // Postgres stamps available_at with microseconds; run a second ahead so it is due.
-      now: () => new Date(Date.now() + 1_000),
+      now: () => new Date(Date.now() + 1_000 + aheadMs),
       handlers: createPaymentOutboxHandlers({
         db,
         logger,
@@ -179,5 +182,22 @@ export async function signUpWithApprovedKyc(
     .set(auth)
     .send({ selfie: `data:image/jpeg;base64,${JPEG_BASE64}` })
     .expect(200);
+  return accessToken;
+}
+
+/** The BVN the fake KYC provider verified for every test user. */
+export const KYC_IDENTITY = { idType: 'bvn', idNumber: '54651333604' } as const;
+
+/** Passes KYC and opens the salary account (the fake provider opens it at once). */
+export async function signUpWithSalaryAccount(
+  context: TestContext,
+  user = newUser(),
+): Promise<string> {
+  const accessToken = await signUpWithApprovedKyc(context, user);
+  await request(context.app)
+    .post('/v1/salary-account')
+    .set({ Authorization: `Bearer ${accessToken}` })
+    .send(KYC_IDENTITY)
+    .expect(202);
   return accessToken;
 }

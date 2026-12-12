@@ -1003,20 +1003,40 @@
         "tags": [
           "Salary account"
         ],
-        "summary": "Ask for the salary account again (after a failure, or if KYC was approved before)",
-        "description": "Opening an account starts automatically when KYC is approved. Needs approved KYC (403 KYC_REQUIRED). Safe to repeat: an active account is returned unchanged. The provider answers in the background, so poll GET until status leaves pending. 503 PAYMENTS_UNAVAILABLE when payments are not configured.",
+        "summary": "Open the salary account (or try again after a failure)",
+        "description": "Needs approved KYC (403 KYC_REQUIRED) and the same BVN or NIN the user verified (400 VALIDATION_ERROR naming idType or idNumber otherwise). The provider needs the number to open the account; it is passed through and never stored. Safe to repeat: an active account is returned unchanged. Usually answers with the account active; if it is still pending, poll GET until status leaves pending. Rate limited per user like KYC checks (429). 503 PAYMENTS_UNAVAILABLE when payments are not configured.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSalaryAccountRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
-            "description": "The salary account, usually pending",
+            "description": "The salary account",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SalaryAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1033,6 +1053,16 @@
           },
           "403": {
             "description": "Not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -3633,7 +3663,7 @@
           "Admin"
         ],
         "summary": "Start a test salary pay-in for an eligible customer (FR-32)",
-        "description": "Admins only: 403 FORBIDDEN for customers. The customer must be KYC approved with an active salary account (409 PAY_IN_NOT_ALLOWED). Runs only with the payment provider in test mode (409 TEST_PAY_INS_UNAVAILABLE). The pay-in starts queued; it is confirmed only by the provider's pay-in webhook, and then split with the customer's active rules. 201 for a new pay-in; 200 with the same one when the idempotencyKey was used before.",
+        "description": "Admins only: 403 FORBIDDEN for customers. The customer must be KYC approved with an active salary account (409 PAY_IN_NOT_ALLOWED). Runs only with the payment provider in test mode (409 TEST_PAY_INS_UNAVAILABLE). The pay-in starts queued, then becomes pending with a checkoutUrl: the admin opens it and pays with the sandbox's test card. It is confirmed only by the provider's pay-in webhook, and then split with the customer's active rules. 201 for a new pay-in; 200 with the same one when the idempotencyKey was used before.",
         "security": [
           {
             "bearerAuth": []
@@ -4211,6 +4241,25 @@
         },
         "required": [
           "selfie"
+        ],
+        "additionalProperties": false
+      },
+      "OpenSalaryAccountRequest": {
+        "type": "object",
+        "properties": {
+          "idType": {
+            "description": "The ID type the user verified in KYC (see GET /v1/kyc identity.type).",
+            "$ref": "#/components/schemas/IdentityNumberType"
+          },
+          "idNumber": {
+            "type": "string",
+            "pattern": "^\\d{11}$",
+            "description": "The number the user verified in KYC. The provider needs it to open the account; PaySplit passes it through and never stores it."
+          }
+        },
+        "required": [
+          "idType",
+          "idNumber"
         ],
         "additionalProperties": false
       },
@@ -4915,7 +4964,7 @@
               "active",
               "failed"
             ],
-            "description": "not_requested: KYC not approved yet or never asked. pending: the provider is opening it. failed: ask again with POST."
+            "description": "not_requested: never asked (needs approved KYC). pending: the provider is opening it. failed: ask again with POST."
           },
           "account": {
             "anyOf": [
@@ -6783,6 +6832,18 @@
               "null"
             ]
           },
+          "checkoutUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While pending: the provider's sandbox checkout. Open it and pay with the gateway's test card; the pay-in is confirmed by the provider's webhook."
+          },
           "user": {
             "type": "object",
             "properties": {
@@ -6891,6 +6952,7 @@
           "id",
           "status",
           "failureReason",
+          "checkoutUrl",
           "user",
           "admin",
           "submitted",
@@ -7096,6 +7158,18 @@
               "null"
             ]
           },
+          "checkoutUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While pending: the provider's sandbox checkout. Open it and pay with the gateway's test card; the pay-in is confirmed by the provider's webhook."
+          },
           "user": {
             "type": "object",
             "properties": {
@@ -7205,6 +7279,7 @@
           "id",
           "status",
           "failureReason",
+          "checkoutUrl",
           "user",
           "admin",
           "submitted",

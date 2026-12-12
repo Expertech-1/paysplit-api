@@ -6,8 +6,8 @@ export interface EmailMessage {
 
 export interface EmailProvider {
   /**
-   * Sends one email. The idempotency key makes a retried send after an uncertain failure
-   * deliver at most once.
+   * Sends one email. Providers that support it use the idempotency key so a retried send after
+   * an uncertain failure delivers at most once; the others tag the email with it.
    */
   send(message: EmailMessage, idempotencyKey: string): Promise<void>;
 }

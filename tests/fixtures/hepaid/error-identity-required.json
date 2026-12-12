@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "identity_required",
+    "message": "This gateway needs the customer's BVN or NIN to reserve an account.",
+    "details": null
+  }
+}

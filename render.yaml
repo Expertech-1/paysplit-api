@@ -39,7 +39,7 @@ services:
         sync: false
       - key: JWT_KEY_ID
         sync: false
-      - key: RESEND_API_KEY
+      - key: ZEPTOMAIL_TOKEN
         sync: false
       - key: EMAIL_FROM
         sync: false
@@ -47,9 +47,9 @@ services:
         sync: false
       - key: PREMBLY_API_KEY
         sync: false
-      - key: PAYSTACK_SECRET_KEY
+      - key: HEPAID_SECRET_KEY
         sync: false
-      - key: PAYSTACK_WEBHOOK_SECRET
+      - key: HEPAID_WEBHOOK_SECRET
         sync: false
       - key: SENTRY_DSN
         sync: false

@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "unauthorized",
+    "message": "The API key is missing, malformed or revoked.",
+    "details": null
+  }
+}

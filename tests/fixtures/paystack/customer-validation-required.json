@@ -1,7 +1,0 @@
-{
-  "status": false,
-  "message": "Customer must be validated before a dedicated account can be created",
-  "meta": { "nextStep": "Validate the customer" },
-  "type": "validation_error",
-  "code": "invalid_params"
-}

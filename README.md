@@ -23,7 +23,7 @@ pnpm test                   # unit tests, no database
 pnpm test:integration       # Supertest against Postgres; migrates first
 ```
 
-Without `RESEND_API_KEY` and `EMAIL_FROM`, emails are queued in `outbox_messages` and not sent; in development you can read verification links there.
+Without `ZEPTOMAIL_TOKEN` and `EMAIL_FROM`, emails are queued in `outbox_messages` and not sent; in development you can read verification links there.
 
 ## Scripts
 

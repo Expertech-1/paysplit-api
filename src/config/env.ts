@@ -67,8 +67,11 @@ const envSchema = z
     RATE_LIMIT_KYC_PER_IP: z.coerce.number().int().positive().default(30),
     RATE_LIMIT_KYC_PER_USER: z.coerce.number().int().positive().default(10),
 
-    RESEND_API_KEY: z.string().min(1).optional(),
-    EMAIL_FROM: z.string().min(3).optional(),
+    // ZeptoMail (the brief's SMTP account), sent over its HTTPS API because Render free blocks
+    // SMTP ports. The token is the SMTP password; EMAIL_FROM must be on the account's domain.
+    ZEPTOMAIL_TOKEN: z.string().min(1).optional(),
+    EMAIL_FROM: z.email().optional(),
+    EMAIL_FROM_NAME: z.string().min(1).default('PaySplit'),
 
     // Prembly IdentityPass (Nigerian KYC). Sandbox and live share the URL; the keys decide.
     PREMBLY_BASE_URL: z.url({ protocol: /^https$/ }).default('https://api.prembly.com'),
@@ -76,14 +79,18 @@ const envSchema = z
     // Older Prembly accounts also issue an app id; current dashboards show only the keys.
     PREMBLY_APP_ID: z.string().min(1).optional(),
 
-    // Paystack: salary accounts (dedicated virtual accounts), pay-ins and webhooks. Test keys
-    // (sk_test_...) use the sandbox; the key decides the environment.
-    PAYSTACK_BASE_URL: z.url({ protocol: /^https$/ }).default('https://api.paystack.co'),
-    PAYSTACK_SECRET_KEY: z.string().startsWith('sk_').optional(),
-    // Optional `whsec_` secret for the timestamped Paystack-Signature header.
-    PAYSTACK_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
-    // Bank for dedicated accounts: test-bank in test mode; wema-bank or titan-paystack live.
-    PAYSTACK_DVA_BANK: z.string().min(1).default('test-bank'),
+    // HePaid: salary accounts (virtual accounts), transfers, test pay-ins and webhooks. A test
+    // key (hp_test_sk_...) uses the sandbox; the key decides the mode. Only the test server is
+    // deployed today.
+    HEPAID_BASE_URL: z
+      .url({ protocol: /^https$/ })
+      .default('https://hepaid-be-dev-14573850302.europe-west1.run.app'),
+    HEPAID_SECRET_KEY: z
+      .string()
+      .regex(/^hp_(test|live)_sk_/)
+      .optional(),
+    // The webhook endpoint's signing secret, shown once in the HePaid console.
+    HEPAID_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
     RATE_LIMIT_WEBHOOKS_PER_IP: z.coerce.number().int().positive().default(600),
     RATE_LIMIT_BANK_LOOKUPS_PER_USER: z.coerce.number().int().positive().default(30),
     // Run Now moves money: a few confirmed runs per 15 minutes is plenty for a person.
@@ -97,12 +104,12 @@ const envSchema = z
     checkDatabaseTls(env, ctx);
     if (env.NODE_ENV !== 'production') return;
     for (const key of [
-      'RESEND_API_KEY',
+      'ZEPTOMAIL_TOKEN',
       'EMAIL_FROM',
       'DATABASE_CA_CERT',
       'PROXY_SHARED_SECRET',
       'PREMBLY_API_KEY',
-      'PAYSTACK_SECRET_KEY',
+      'HEPAID_SECRET_KEY',
     ] as const) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });

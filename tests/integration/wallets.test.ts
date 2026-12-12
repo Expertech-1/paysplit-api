@@ -12,7 +12,7 @@ import {
   login,
   newUser,
   registerAndVerify,
-  signUpWithApprovedKyc,
+  signUpWithSalaryAccount,
   useTestApp,
 } from '../support/test-app.js';
 
@@ -119,8 +119,7 @@ describe('wallets', () => {
   });
 
   it('moves money back to the salary account once per key, never more than the balance', async () => {
-    const accessToken = await signUpWithApprovedKyc(ctx);
-    await ctx.runPaymentJobs();
+    const accessToken = await signUpWithSalaryAccount(ctx);
     const client = as(accessToken);
     const wallet = (await client.create().expect(201)).body;
     await fundWallet(wallet.id, 2_500_000n);

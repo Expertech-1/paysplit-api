@@ -16,7 +16,7 @@ Follow the project rules in `docs/ENGINEERING_RULES.md` (clean code, money and s
 
 ## Stack
 
-Node 22, Express 5, TypeScript strict (ESM), Drizzle ORM + drizzle-kit on Supabase Postgres, custom auth (argon2id via @node-rs/argon2, JWT access tokens via `jose`, rotating refresh tokens), Zod 4 + zod-openapi, pg-boss jobs, pino logs, Sentry, Paystack (test mode), Prembly (sandbox), Resend, pdfkit, Vitest + Supertest.
+Node 22, Express 5, TypeScript strict (ESM), Drizzle ORM + drizzle-kit on Supabase Postgres, custom auth (argon2id via @node-rs/argon2, JWT access tokens via `jose`, rotating refresh tokens), Zod 4 + zod-openapi, pg-boss jobs, pino logs, Sentry, HePaid (sandbox: virtual accounts, transfers, webhooks), Prembly (sandbox), ZeptoMail (HTTPS email API), pdfkit, Vitest + Supertest.
 
 ## Layout
 
@@ -45,7 +45,7 @@ Node 22, Express 5, TypeScript strict (ESM), Drizzle ORM + drizzle-kit on Supaba
 - Percent rules are basis points; allocation = floor(salary * bps / 10000). Leftover stays in the salary account.
 - `ledger_entries` are insert-only; each `ledger_transaction` sums to zero (deferred constraint trigger). Balances = SUM of entries. Reversals are new transactions.
 - `split_executions` has a unique `(user_id, pay_cycle)` guard for automatic runs; Run Now only allocates unallocated salary, once per idempotency key. Pay-ins, splits and wallet moves lock the user's `salary_accounts` row (`FOR UPDATE`) first, so they run one at a time per user.
-- A transfer's ledger reservation has reference `split:<executionId>:<ruleId>`; the provider reference is the `transfers.id` UUID (Paystack allows only `[a-z0-9_-]`, 16–50 chars), unique per allocation. On a timeout or refusal, call verify before any retry. Status never regresses after a final state (only successful → reversed).
+- A transfer's ledger reservation has reference `split:<executionId>:<ruleId>`; the provider reference (and HePaid `Idempotency-Key`) is the `transfers.id` UUID, unique per allocation. On a timeout or refusal, call verify before any retry. Status never regresses after a final state (only successful → reversed).
 
 ## Security
 

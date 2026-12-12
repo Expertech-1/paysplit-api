@@ -12,8 +12,13 @@ import {
   transfers,
 } from '../../src/db/schema/index.js';
 import { enqueueAutomaticSplit } from '../../src/modules/splits/splits.service.js';
-import { deliverWebhook, webhookBody } from '../support/paystack-webhooks.js';
-import { newUser, signUpWithApprovedKyc, useTestApp } from '../support/test-app.js';
+import { deliverWebhook, salaryPaymentBody, webhookBody } from '../support/hepaid-webhooks.js';
+import {
+  newUser,
+  signUpWithApprovedKyc,
+  signUpWithSalaryAccount,
+  useTestApp,
+} from '../support/test-app.js';
 
 const ctx = useTestApp();
 
@@ -72,14 +77,12 @@ function as(accessToken: string) {
 type Client = ReturnType<typeof as>;
 
 async function readyUser(user = newUser()): Promise<Client> {
-  const client = as(await signUpWithApprovedKyc(ctx, user));
-  await ctx.runPaymentJobs();
-  return client;
+  return as(await signUpWithSalaryAccount(ctx, user));
 }
 
 /** A confirmed salary payment, delivered and processed (which runs the automatic split). */
 async function payIn(data: Record<string, unknown> = {}) {
-  await deliverWebhook(ctx.app, webhookBody('charge-success-dedicated-nuban', data)).expect(200);
+  await deliverWebhook(ctx.app, await salaryPaymentBody(ctx.db, data)).expect(200);
   await ctx.runPaymentJobs();
 }
 
@@ -92,7 +95,7 @@ async function onlyTransfer() {
 }
 
 /** A transfer webhook for one of our transfers, delivered and processed. */
-async function transferWebhook(name: string, reference: string, id = 860703114) {
+async function transferWebhook(name: string, reference: string, id = 'transfer-1') {
   await deliverWebhook(ctx.app, webhookBody(name, { reference, id })).expect(200);
   await ctx.runPaymentJobs();
 }
@@ -153,7 +156,7 @@ describe('automatic split', () => {
       },
     });
 
-    await transferWebhook('transfer-success', transfer.id);
+    await transferWebhook('transfer-succeeded', transfer.id);
 
     const detail = (await client.get(summary.id).expect(200)).body;
     expect(detail.status).toBe('successful');
@@ -182,7 +185,7 @@ describe('automatic split', () => {
     await payIn();
     await payIn();
     // A second salary in the same month stays in the salary account for Run Now.
-    await payIn({ id: 1504248188, reference: '1640115247' });
+    await payIn({ id: 'second-salary-payment' });
 
     expect(await ctx.db.select().from(splitExecutions)).toHaveLength(1);
     expect(await client.walletBalance(savings.id)).toBe('5000000');
@@ -256,21 +259,21 @@ describe('transfers', () => {
       (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
     const sent = await withPendingTransfer();
     await sent.client.notifications(false).expect(200);
-    await transferWebhook('transfer-success', sent.transfer.id);
+    await transferWebhook('transfer-succeeded', sent.transfer.id);
     expect(await subjects()).not.toContain('Transfer sent');
 
-    await transferWebhook('transfer-reversed', sent.transfer.id, 860703116);
+    await transferWebhook('transfer-reversed', sent.transfer.id, 'transfer-3');
     expect(await subjects()).toContain('A transfer did not go through');
   });
 
   it('never moves a finished transfer back, and handles a later reversal', async () => {
     const { client, transfer } = await withPendingTransfer();
-    await transferWebhook('transfer-success', transfer.id);
-    await transferWebhook('transfer-failed', transfer.id, 860703115);
+    await transferWebhook('transfer-succeeded', transfer.id);
+    await transferWebhook('transfer-failed', transfer.id, 'transfer-2');
     expect((await onlyTransfer()).status).toBe('successful');
     expect(await client.salary()).toBe('45000000');
 
-    await transferWebhook('transfer-reversed', transfer.id, 860703116);
+    await transferWebhook('transfer-reversed', transfer.id, 'transfer-3');
     expect((await onlyTransfer()).status).toBe('reversed');
     expect(await client.salary()).toBe(SALARY.toString());
     expect(await ledgerTotal()).toBe('0');
@@ -286,11 +289,11 @@ describe('transfers', () => {
     expect(transfer).toMatchObject({ status: 'successful', feeMinor: 1000n });
 
     // The provider answered with a fee already: a webhook repeating it books nothing more.
-    await transferWebhook('transfer-success', transfer.id);
+    await transferWebhook('transfer-succeeded', transfer.id);
     expect((await onlyTransfer()).feeMinor).toBe(1000n);
 
     await ctx.db.update(transfers).set({ feeMinor: null });
-    await transferWebhook('transfer-success', transfer.id, 860703117);
+    await transferWebhook('transfer-succeeded', transfer.id, 'transfer-4');
     expect((await onlyTransfer()).feeMinor).toBe(2500n);
     expect(await ledgerTotal()).toBe('0');
     expect(await client.salary()).toBe('45000000');

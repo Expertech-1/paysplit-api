@@ -7,7 +7,7 @@ import {
   type AdminPayInsService,
 } from '../modules/admin/admin-pay-ins.service.js';
 import {
-  SALARY_ACCOUNT_OPEN_TOPIC,
+  SALARY_ACCOUNT_CHECK_TOPIC,
   type SalaryAccountService,
 } from '../modules/salary-accounts/salary-accounts.service.js';
 import { SPLIT_AUTOMATIC_TOPIC, type SplitsService } from '../modules/splits/splits.service.js';
@@ -23,7 +23,11 @@ import {
 } from '../webhooks/provider-event-processor.js';
 import type { OutboxHandler } from './outbox-worker.js';
 
-const openAccountPayload = z.object({ userId: z.uuid() });
+const accountCheckPayload = z.object({
+  userId: z.uuid(),
+  reference: z.string().min(1),
+  check: z.int().positive(),
+});
 const automaticSplitPayload = z.object({ salaryReceiptId: z.uuid() });
 const transferPayload = z.object({ transferId: z.uuid() });
 const verifyPayload = transferPayload.extend({ check: z.int().positive() });
@@ -31,7 +35,7 @@ const adminPayInPayload = z.object({ payInId: z.uuid() });
 const adminPayInVerifyPayload = adminPayInPayload.extend({ check: z.int().positive() });
 
 /**
- * Outbox handlers for payment work: opening salary accounts, acting on webhooks, splitting
+ * Outbox handlers for payment work: checking salary account openings, acting on webhooks, splitting
  * pay-ins, paying beneficiaries and sending admin test pay-ins.
  */
 export function createPaymentOutboxHandlers(deps: {
@@ -44,8 +48,9 @@ export function createPaymentOutboxHandlers(deps: {
   adminPayInsService: AdminPayInsService;
 }): Record<string, OutboxHandler> {
   return {
-    [SALARY_ACCOUNT_OPEN_TOPIC]: async (payload) => {
-      await deps.salaryAccountService.open(openAccountPayload.parse(payload).userId);
+    [SALARY_ACCOUNT_CHECK_TOPIC]: async (payload) => {
+      const { userId, reference, check } = accountCheckPayload.parse(payload);
+      await deps.salaryAccountService.check(userId, reference, check);
     },
     [PROVIDER_EVENT_TOPIC]: createProviderEventHandler(deps),
     [SPLIT_AUTOMATIC_TOPIC]: async (payload) => {

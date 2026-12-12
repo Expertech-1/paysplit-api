@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "data": {
+    "bankCode": "058",
+    "accountNumber": "0123456789",
+    "accountName": "MAMA ADA OKAFOR",
+    "bankName": "GTBank"
+  },
+  "error": null
+}

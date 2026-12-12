@@ -103,7 +103,7 @@ export const adminPaths: ZodOpenApiPathsObject = {
     post: {
       tags,
       summary: 'Start a test salary pay-in for an eligible customer (FR-32)',
-      description: `${adminOnly} The customer must be KYC approved with an active salary account (409 PAY_IN_NOT_ALLOWED). Runs only with the payment provider in test mode (409 TEST_PAY_INS_UNAVAILABLE). The pay-in starts queued; it is confirmed only by the provider's pay-in webhook, and then split with the customer's active rules. 201 for a new pay-in; 200 with the same one when the idempotencyKey was used before.`,
+      description: `${adminOnly} The customer must be KYC approved with an active salary account (409 PAY_IN_NOT_ALLOWED). Runs only with the payment provider in test mode (409 TEST_PAY_INS_UNAVAILABLE). The pay-in starts queued, then becomes pending with a checkoutUrl: the admin opens it and pays with the sandbox's test card. It is confirmed only by the provider's pay-in webhook, and then split with the customer's active rules. 201 for a new pay-in; 200 with the same one when the idempotencyKey was used before.`,
       security: bearerAuth,
       requestBody: jsonBody(createPayInBody),
       responses: {
