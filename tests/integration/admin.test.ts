@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   adminPayIns,
   auditEvents,
+  outboxMessages,
   providerEvents,
+  salaryAccounts,
   salaryReceipts,
   splitExecutions,
   users,
@@ -308,6 +310,65 @@ describe('admin test pay-ins', () => {
     expect(ctx.payments.testPayInRequests).toHaveLength(1);
     const [row] = await ctx.db.select().from(adminPayIns);
     expect(row).toMatchObject({ id: payInId, status: 'pending' });
+  });
+
+  it('refuses a reused key for another amount', async () => {
+    const admin = await signInAdmin();
+    const { id } = await readyCustomer();
+    const idempotencyKey = randomUUID();
+    await admin
+      .post('/v1/admin/pay-ins', { userId: id, amountMinor: '100000', idempotencyKey })
+      .expect(201);
+    const reused = await admin
+      .post('/v1/admin/pay-ins', { userId: id, amountMinor: '5000000', idempotencyKey })
+      .expect(409);
+    expect(reused.body.error.code).toBe('CONFLICT');
+  });
+
+  it('fails a queued pay-in when the user is no longer eligible or keys are live', async () => {
+    const admin = await signInAdmin();
+    const { id } = await readyCustomer();
+    const first = (await startPayIn(admin, id).expect(201)).body.id as string;
+    await ctx.db
+      .update(salaryAccounts)
+      .set({ status: 'failed' })
+      .where(eq(salaryAccounts.userId, id));
+    await ctx.runPaymentJobs();
+    await ctx.db
+      .update(salaryAccounts)
+      .set({ status: 'active' })
+      .where(eq(salaryAccounts.userId, id));
+    const second = (await startPayIn(admin, id).expect(201)).body.id as string;
+    ctx.payments.testMode = false;
+    await ctx.runPaymentJobs();
+
+    expect(ctx.payments.testPayInRequests).toHaveLength(0);
+    const rows = await ctx.db.select().from(adminPayIns);
+    expect(rows.find((row) => row.id === first)).toMatchObject({ status: 'failed' });
+    expect(rows.find((row) => row.id === second)).toMatchObject({
+      status: 'failed',
+      failureReason: 'The payment provider is not in test mode.',
+    });
+  });
+
+  it('checks a pending pay-in with the provider and fails it when the charge fails later', async () => {
+    const admin = await signInAdmin();
+    const { id } = await readyCustomer();
+    ctx.payments.testPayInScript = 'pending';
+    const payInId = (await startPayIn(admin, id).expect(201)).body.id as string;
+    await ctx.runPaymentJobs();
+    const checks = await ctx.db
+      .select()
+      .from(outboxMessages)
+      .where(eq(outboxMessages.topic, 'admin_pay_in.verify'));
+    expect(checks).toEqual([expect.objectContaining({ payload: { payInId, check: 1 } })]);
+
+    const held = ctx.payments.testPayIns.get(payInId);
+    if (!held) throw new Error('No test pay-in');
+    Object.assign(held, { state: 'failed', failureReason: 'Declined' });
+    await ctx.services.adminPayInsService.verify(payInId, 1);
+    const [row] = await ctx.db.select().from(adminPayIns);
+    expect(row).toMatchObject({ status: 'failed', failureReason: 'Declined' });
   });
 
   it('marks a pay-in the provider refuses as failed, with the reason', async () => {

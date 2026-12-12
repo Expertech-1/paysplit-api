@@ -22,6 +22,7 @@ import { findUserById } from '../users/users.repository.js';
 import { payInEligibility, toPayInFields } from './admin.dto.js';
 import { findUsersByIds } from './admin.repository.js';
 import {
+  claimAdminPayInSubmission,
   findAdminPayIn,
   findAdminPayInByIdempotencyKey,
   findAdminPayInForUpdate,
@@ -29,10 +30,28 @@ import {
   listAdminPayIns,
   updateOpenAdminPayIn,
 } from './admin-pay-ins.repository.js';
-import type { AdminPayInDto, AdminPayInSummaryDto } from './admin.schemas.js';
+import type { AdminPayInDto, AdminPayInSummaryDto, PayInEligibilityDto } from './admin.schemas.js';
 
 /** Outbox topic: send a queued test pay-in to the provider. Payload { payInId }. */
 export const ADMIN_PAY_IN_START_TOPIC = 'admin_pay_in.start';
+/** Outbox topic: check a pending pay-in with the provider. Payload { payInId, check }. */
+export const ADMIN_PAY_IN_VERIFY_TOPIC = 'admin_pay_in.verify';
+
+/** First check two minutes after sending, then doubling, at most an hour apart. */
+const FIRST_CHECK_DELAY_MS = 2 * 60 * 1000;
+const MAX_CHECK_DELAY_MS = 60 * 60 * 1000;
+/** About six hours of checks; after that the webhook alone can confirm it. */
+export const MAX_PAY_IN_CHECKS = 8;
+
+export function verifyDelayMs(check: number): number {
+  return Math.min(FIRST_CHECK_DELAY_MS * 2 ** (check - 1), MAX_CHECK_DELAY_MS);
+}
+
+function ineligibleMessage(reason: PayInEligibilityDto['reason']): string {
+  return reason === 'kyc_not_approved'
+    ? 'This user has not finished identity verification, so they cannot get a pay-in.'
+    : 'This user has no active salary account yet, so they cannot get a pay-in.';
+}
 
 const SYSTEM_CONTEXT: RequestContext = { ip: null, userAgent: null };
 
@@ -66,8 +85,12 @@ export async function confirmAdminPayIn(
     metadata: {
       userId: receipt.userId,
       salaryReceiptId: receipt.id,
+      submittedMinor: payIn.amountMinor.toString(),
       amountMinor: receipt.amountMinor.toString(),
       currency: receipt.currency,
+      // The provider's amount is what arrived and is what gets split; a difference is flagged.
+      amountMatches:
+        payIn.amountMinor === receipt.amountMinor && payIn.currency === receipt.currency,
     },
   });
 }
@@ -81,6 +104,8 @@ export interface AdminPayInsService {
   ): Promise<{ created: boolean; payIn: AdminPayInDto }>;
   /** Outbox handler. Never charges twice: a pay-in that may have reached the provider is verified first. */
   start(payInId: string): Promise<void>;
+  /** Outbox handler: asks the provider about a pending pay-in whose webhook has not come. */
+  verify(payInId: string, check: number): Promise<void>;
   list(filter: {
     userId?: string | undefined;
     limit: number;
@@ -147,38 +172,86 @@ export function createAdminPayInsService(deps: {
     };
   }
 
-  /** Saves what the provider answered. A webhook that confirmed it first wins. */
-  async function settle(payIn: AdminPayIn, result: TestPayInResult): Promise<void> {
+  /** Fails a pay-in that has not been confirmed, with the reason and an audit event. */
+  async function fail(tx: Executor, payIn: AdminPayIn, failureReason: string): Promise<void> {
+    const failed = await updateOpenAdminPayIn(tx, payIn.id, { status: 'failed', failureReason });
+    if (!failed) return;
+    await recordAuditEvent(tx, {
+      action: 'admin.pay_in_failed',
+      actorUserId: null,
+      context: SYSTEM_CONTEXT,
+      subjectType: 'admin_pay_in',
+      subjectId: payIn.id,
+      metadata: { userId: payIn.userId, reason: failureReason },
+    });
+  }
+
+  /**
+   * Saves what the provider answered. Only `failed` is final here: anything else waits for the
+   * webhook, with checks queued in case it never comes. A webhook that confirmed it first wins.
+   */
+  async function settle(payIn: AdminPayIn, result: TestPayInResult, check: number): Promise<void> {
     await db.transaction(async (tx) => {
       const current = await findAdminPayInForUpdate(tx, payIn.id);
-      if (current?.status !== 'queued') return;
-      if (result.state !== 'failed') {
-        await updateOpenAdminPayIn(tx, payIn.id, { status: 'pending' });
+      if (current?.status !== 'queued' && current?.status !== 'pending') return;
+      if (result.state === 'failed') {
+        await fail(tx, current, result.failureReason ?? 'The provider refused the pay-in.');
         return;
       }
-      const failureReason = result.failureReason ?? 'The provider refused the pay-in.';
-      await updateOpenAdminPayIn(tx, payIn.id, { status: 'failed', failureReason });
-      await recordAuditEvent(tx, {
-        action: 'admin.pay_in_failed',
-        actorUserId: null,
-        context: SYSTEM_CONTEXT,
-        subjectType: 'admin_pay_in',
-        subjectId: payIn.id,
-        metadata: { userId: payIn.userId, reason: failureReason },
-      });
+      if (current.status === 'queued') {
+        await updateOpenAdminPayIn(tx, payIn.id, { status: 'pending' });
+      }
+      if (check <= MAX_PAY_IN_CHECKS) {
+        await enqueueOutboxMessage(
+          tx,
+          ADMIN_PAY_IN_VERIFY_TOPIC,
+          { payInId: payIn.id, check },
+          { availableAt: new Date(Date.now() + verifyDelayMs(check)) },
+        );
+      } else {
+        logger.warn({ payInId: payIn.id }, 'Test pay-in still unconfirmed after every check');
+      }
     });
+  }
+
+  /** Sends the charge. A refusal for a reference the provider already has means it got it. */
+  async function charge(payments: PaymentProvider, payIn: AdminPayIn, payerEmail: string) {
+    try {
+      return await payments.startTestPayIn({
+        reference: payIn.id,
+        amountMinor: payIn.amountMinor,
+        currency: payIn.currency,
+        payerEmail,
+      });
+    } catch (error) {
+      if (!(error instanceof PaymentRejectedError)) throw error;
+      const known = await payments.verifyTestPayIn(payIn.id);
+      if (known) return known;
+      logger.warn({ payInId: payIn.id, err: error }, 'Provider refused a test pay-in');
+      return { reference: payIn.id, state: 'failed' as const, failureReason: error.message };
+    }
   }
 
   return {
     async create(adminUserId, input, context) {
       const payments = requireTestProvider();
+      const replay = (row: AdminPayIn) => {
+        if (row.userId !== input.userId || row.amountMinor !== input.amountMinor) {
+          throw new AppError(
+            'CONFLICT',
+            409,
+            'This pay-in key was used for another user or amount. Start a new pay-in.',
+          );
+        }
+        return { created: false, row };
+      };
       const payIn = await db.transaction(async (tx) => {
         const previous = await findAdminPayInByIdempotencyKey(
           tx,
           adminUserId,
           input.idempotencyKey,
         );
-        if (previous) return { created: false, row: previous };
+        if (previous) return replay(previous);
 
         const user = await findUserById(tx, input.userId);
         if (user?.role !== 'user')
@@ -187,13 +260,7 @@ export function createAdminPayInsService(deps: {
         const kyc = await findKycVerification(tx, user.id);
         const eligibility = payInEligibility(kyc?.status ?? null, salary?.status ?? null);
         if (!salary || !eligibility.eligible) {
-          throw new AppError(
-            'PAY_IN_NOT_ALLOWED',
-            409,
-            eligibility.reason === 'kyc_not_approved'
-              ? 'This user has not finished identity verification, so they cannot get a pay-in.'
-              : 'This user has no active salary account yet, so they cannot get a pay-in.',
-          );
+          throw new AppError('PAY_IN_NOT_ALLOWED', 409, ineligibleMessage(eligibility.reason));
         }
         const row = await insertAdminPayIn(tx, {
           adminUserId,
@@ -203,7 +270,12 @@ export function createAdminPayInsService(deps: {
           amountMinor: input.amountMinor,
           currency: salary.currency,
         });
-        if (!row) throw new Error('Admin pay-in was not inserted');
+        if (!row) {
+          // A concurrent request with the same key inserted it first.
+          const raced = await findAdminPayInByIdempotencyKey(tx, adminUserId, input.idempotencyKey);
+          if (!raced) throw new Error('Admin pay-in was neither inserted nor found');
+          return replay(raced);
+        }
         await enqueueOutboxMessage(tx, ADMIN_PAY_IN_START_TOPIC, { payInId: row.id });
         await recordAuditEvent(tx, {
           action: 'admin.pay_in_started',
@@ -223,31 +295,44 @@ export function createAdminPayInsService(deps: {
     },
 
     async start(payInId) {
-      const payments = requireTestProvider();
       const payIn = await findAdminPayIn(db, payInId);
       if (payIn?.status !== 'queued') return;
+      // The configuration or the user may have changed since it was queued.
+      const notStartable = await db.transaction(async (tx) => {
+        if (!provider?.testMode) {
+          await fail(tx, payIn, 'The payment provider is not in test mode.');
+          return true;
+        }
+        const salary = await findSalaryAccount(tx, payIn.userId);
+        const kyc = await findKycVerification(tx, payIn.userId);
+        const eligibility = payInEligibility(kyc?.status ?? null, salary?.status ?? null);
+        if (eligibility.eligible) return false;
+        await fail(tx, payIn, ineligibleMessage(eligibility.reason));
+        return true;
+      });
+      if (notStartable || !provider) return;
       const user = await findUserById(db, payIn.userId);
       if (!user) throw new Error(`User ${payIn.userId} of admin pay-in ${payInId} does not exist`);
 
-      // A request may have reached the provider before an error or crash: ask before charging.
-      let result = payIn.submittedAt ? await payments.verifyTestPayIn(payIn.id) : null;
-      if (!result) {
-        await updateOpenAdminPayIn(db, payIn.id, { submittedAt: new Date() });
-        try {
-          result = await payments.startTestPayIn({
-            reference: payIn.id,
-            amountMinor: payIn.amountMinor,
-            currency: payIn.currency,
-            payerEmail: user.email,
-          });
-        } catch (error) {
-          if (!(error instanceof PaymentRejectedError)) throw error;
-          logger.warn({ payInId, err: error }, 'Provider refused a test pay-in');
-          result = { reference: payIn.id, state: 'failed', failureReason: error.message };
-        }
-      }
-      await settle(payIn, result);
+      // Only the delivery that claims the first send charges at once; any later one (a retry
+      // after an error, or an overlapping delivery) asks the provider first.
+      const claimed = await claimAdminPayInSubmission(db, payIn.id);
+      const result =
+        (!claimed && (await provider.verifyTestPayIn(payIn.id))) ||
+        (await charge(provider, payIn, user.email));
+      await settle(payIn, result, 1);
       logger.info({ payInId, state: result.state }, 'Test pay-in sent');
+    },
+
+    async verify(payInId, check) {
+      const payIn = await findAdminPayIn(db, payInId);
+      if (payIn?.status !== 'pending' || !provider) return;
+      const result = await provider.verifyTestPayIn(payIn.id);
+      if (!result) {
+        await db.transaction((tx) => fail(tx, payIn, 'The provider has no record of this pay-in.'));
+        return;
+      }
+      await settle(payIn, result, check + 1);
     },
 
     async list(filter) {

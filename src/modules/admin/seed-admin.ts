@@ -2,12 +2,11 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { loadDatabaseEnv } from '../../config/env.js';
 import { createDatabase, type Database } from '../../db/client.js';
-import { users } from '../../db/schema/index.js';
 import { hashPassword } from '../../lib/passwords.js';
 import { recordAuditEvent } from '../audit/audit.repository.js';
 import { password, personName } from '../auth/auth.schemas.js';
 import { COUNTRIES } from '../users/countries.js';
-import { findUserByEmail } from '../users/users.repository.js';
+import { findUserByEmail, insertAdminUser } from '../users/users.repository.js';
 
 /** The admin to create, from ADMIN_* environment variables. */
 const adminSchema = z.object({
@@ -37,20 +36,14 @@ export async function seedAdmin(
     const existing = await findUserByEmail(tx, admin.ADMIN_EMAIL);
     if (existing?.role === 'admin') return 'already_admin';
     if (existing) throw new Error('A customer account already uses this email');
-    const [created] = await tx
-      .insert(users)
-      .values({
-        email: admin.ADMIN_EMAIL,
-        firstName: admin.ADMIN_FIRST_NAME,
-        lastName: admin.ADMIN_LAST_NAME,
-        passwordHash: await hashPassword(admin.ADMIN_PASSWORD),
-        role: 'admin',
-        emailVerifiedAt: new Date(),
-        country: 'NG',
-        phoneNumber: admin.ADMIN_PHONE_NUMBER,
-      })
-      .returning();
-    if (!created) throw new Error('Admin was not inserted');
+    const created = await insertAdminUser(tx, {
+      email: admin.ADMIN_EMAIL,
+      firstName: admin.ADMIN_FIRST_NAME,
+      lastName: admin.ADMIN_LAST_NAME,
+      passwordHash: await hashPassword(admin.ADMIN_PASSWORD),
+      country: 'NG',
+      phoneNumber: admin.ADMIN_PHONE_NUMBER,
+    });
     await recordAuditEvent(tx, {
       action: 'admin.seeded',
       actorUserId: null,

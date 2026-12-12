@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ne } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, ne } from 'drizzle-orm';
 import type { Executor } from '../../db/client.js';
 import { adminPayIns, type AdminPayIn } from '../../db/schema/index.js';
 
@@ -82,4 +82,20 @@ export async function listAdminPayIns(
     .offset(filter.offset);
   const [totals] = await db.select({ total: count() }).from(adminPayIns).where(where);
   return { rows, total: totals?.total ?? 0 };
+}
+
+/** Marks a queued pay-in as sent. False when another delivery already did. */
+export async function claimAdminPayInSubmission(db: Executor, id: string): Promise<boolean> {
+  const claimed = await db
+    .update(adminPayIns)
+    .set({ submittedAt: new Date() })
+    .where(
+      and(
+        eq(adminPayIns.id, id),
+        eq(adminPayIns.status, 'queued'),
+        isNull(adminPayIns.submittedAt),
+      ),
+    )
+    .returning({ id: adminPayIns.id });
+  return claimed.length > 0;
 }

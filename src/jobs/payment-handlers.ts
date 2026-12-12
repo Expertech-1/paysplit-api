@@ -3,6 +3,7 @@ import type { Database } from '../db/client.js';
 import type { Logger } from '../lib/logger.js';
 import {
   ADMIN_PAY_IN_START_TOPIC,
+  ADMIN_PAY_IN_VERIFY_TOPIC,
   type AdminPayInsService,
 } from '../modules/admin/admin-pay-ins.service.js';
 import {
@@ -27,6 +28,7 @@ const automaticSplitPayload = z.object({ salaryReceiptId: z.uuid() });
 const transferPayload = z.object({ transferId: z.uuid() });
 const verifyPayload = transferPayload.extend({ check: z.int().positive() });
 const adminPayInPayload = z.object({ payInId: z.uuid() });
+const adminPayInVerifyPayload = adminPayInPayload.extend({ check: z.int().positive() });
 
 /**
  * Outbox handlers for payment work: opening salary accounts, acting on webhooks, splitting
@@ -58,6 +60,10 @@ export function createPaymentOutboxHandlers(deps: {
     },
     [ADMIN_PAY_IN_START_TOPIC]: async (payload) => {
       await deps.adminPayInsService.start(adminPayInPayload.parse(payload).payInId);
+    },
+    [ADMIN_PAY_IN_VERIFY_TOPIC]: async (payload) => {
+      const { payInId, check } = adminPayInVerifyPayload.parse(payload);
+      await deps.adminPayInsService.verify(payInId, check);
     },
   };
 }
