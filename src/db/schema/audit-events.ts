@@ -23,3 +23,5 @@ export const auditEvents = pgTable(
     index('audit_events_action_idx').on(table.action, table.occurredAt),
   ],
 );
+
+export type AuditEventRecord = typeof auditEvents.$inferSelect;

@@ -9,6 +9,11 @@ export const salaryReceiptSchema = z
     senderBank: z.string().nullable(),
     narration: z.string().nullable(),
     paidAt: z.iso.datetime(),
+    origin: z.enum(['collection_account', 'admin_test']).meta({
+      id: 'SalaryReceiptOrigin',
+      description:
+        'collection_account: paid into the salary account. admin_test: a PaySplit test pay-in, not a real salary payment.',
+    }),
   })
   .meta({ id: 'SalaryReceipt' });
 

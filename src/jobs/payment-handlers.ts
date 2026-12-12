@@ -2,6 +2,10 @@ import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import type { Logger } from '../lib/logger.js';
 import {
+  ADMIN_PAY_IN_START_TOPIC,
+  type AdminPayInsService,
+} from '../modules/admin/admin-pay-ins.service.js';
+import {
   SALARY_ACCOUNT_OPEN_TOPIC,
   type SalaryAccountService,
 } from '../modules/salary-accounts/salary-accounts.service.js';
@@ -22,10 +26,11 @@ const openAccountPayload = z.object({ userId: z.uuid() });
 const automaticSplitPayload = z.object({ salaryReceiptId: z.uuid() });
 const transferPayload = z.object({ transferId: z.uuid() });
 const verifyPayload = transferPayload.extend({ check: z.int().positive() });
+const adminPayInPayload = z.object({ payInId: z.uuid() });
 
 /**
  * Outbox handlers for payment work: opening salary accounts, acting on webhooks, splitting
- * pay-ins and paying beneficiaries.
+ * pay-ins, paying beneficiaries and sending admin test pay-ins.
  */
 export function createPaymentOutboxHandlers(deps: {
   db: Database;
@@ -34,6 +39,7 @@ export function createPaymentOutboxHandlers(deps: {
   salaryAccountService: SalaryAccountService;
   splitsService: SplitsService;
   transfersService: TransfersService;
+  adminPayInsService: AdminPayInsService;
 }): Record<string, OutboxHandler> {
   return {
     [SALARY_ACCOUNT_OPEN_TOPIC]: async (payload) => {
@@ -49,6 +55,9 @@ export function createPaymentOutboxHandlers(deps: {
     [TRANSFER_VERIFY_TOPIC]: async (payload) => {
       const { transferId, check } = verifyPayload.parse(payload);
       await deps.transfersService.verify(transferId, check);
+    },
+    [ADMIN_PAY_IN_START_TOPIC]: async (payload) => {
+      await deps.adminPayInsService.start(adminPayInPayload.parse(payload).payInId);
     },
   };
 }

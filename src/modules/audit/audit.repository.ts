@@ -37,7 +37,13 @@ export type AuditAction =
   | 'split.executed'
   | 'transfer.succeeded'
   | 'transfer.failed'
-  | 'transfer.reversed';
+  | 'transfer.reversed'
+  | 'admin.seeded'
+  | 'admin.profile_updated'
+  | 'admin.user_viewed'
+  | 'admin.pay_in_started'
+  | 'admin.pay_in_failed'
+  | 'admin.pay_in_confirmed';
 
 export interface AuditEvent {
   action: AuditAction;

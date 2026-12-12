@@ -55,7 +55,10 @@ export function enqueueAutomaticSplit(tx: Executor, salaryReceiptId: string): Pr
 const SYSTEM_CONTEXT: RequestContext = { ip: null, userAgent: null };
 
 export interface SplitsService {
-  /** Outbox handler: the automatic split of one pay-in (FR-18). Says what it did. */
+  /**
+   * Outbox handler: the automatic split of one pay-in (FR-18), or of an admin test pay-in
+   * (FR-32) with the same rules and logic. Says what it did.
+   */
   runAutomatic(salaryReceiptId: string): Promise<string>;
   /** What Run Now would do with the unallocated salary right now. Moves nothing. */
   preview(userId: string): Promise<SplitPreviewDto>;
@@ -222,7 +225,12 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
         const kyc = await findKycVerification(tx, receipt.userId);
         if (kyc?.status !== 'approved') return 'kyc not approved';
         const payCycle = payCycleOf(receipt.paidAt);
-        if (await findAutomaticExecution(tx, receipt.userId, payCycle)) {
+        // A test pay-in is split on its own and never counts as the pay cycle's split.
+        const trigger = receipt.origin === 'admin_test' ? 'admin_test' : 'automatic';
+        if (
+          trigger === 'automatic' &&
+          (await findAutomaticExecution(tx, receipt.userId, payCycle))
+        ) {
           return 'pay cycle already split';
         }
         // Claimed under the lock: a Run Now that took this pay-in's money got here first.
@@ -247,7 +255,7 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
           plan,
           execution: {
             userId: receipt.userId,
-            trigger: 'automatic',
+            trigger,
             payCycle,
             salaryReceiptId: receipt.id,
             idempotencyKey: null,
@@ -256,7 +264,7 @@ export function createSplitsService(deps: { db: Database; logger: Logger }): Spl
             availableMinor: available,
           },
         });
-        return execution ? `split ${execution.id} ${execution.status}` : 'pay cycle already split';
+        return execution ? `split ${execution.id} ${execution.status}` : 'already split';
       });
       logger.info({ salaryReceiptId, outcome }, 'Automatic split');
       return outcome;

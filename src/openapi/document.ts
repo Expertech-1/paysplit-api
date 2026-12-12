@@ -1,4 +1,5 @@
 import { createDocument } from 'zod-openapi';
+import { adminPaths } from '../modules/admin/admin.openapi.js';
 import { authPaths } from '../modules/auth/auth.openapi.js';
 import { healthPaths } from '../modules/health/health.openapi.js';
 import { banksPaths } from '../modules/banks/banks.openapi.js';
@@ -34,6 +35,7 @@ export function buildOpenApiDocument() {
       ...walletsPaths,
       ...splitRulesPaths,
       ...splitsPaths,
+      ...adminPaths,
     },
   });
 }

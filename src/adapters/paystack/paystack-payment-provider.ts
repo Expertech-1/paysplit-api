@@ -7,6 +7,7 @@ import {
   type CollectionAccount,
   type PaymentEvent,
   type PaymentProvider,
+  type TestPayInResult,
   type TransferResult,
   type VerifiedWebhook,
 } from '../../ports/payment-provider.js';
@@ -72,6 +73,23 @@ const webhookBody = z.object({
 
 const customerRef = z.object({ customer_code: z.string().min(1) });
 
+/** Set on the charges our test pay-ins make, so their webhooks can be told apart. */
+const TEST_PAY_IN_METADATA = { paysplit_pay_in: 'admin_test' } as const;
+const testPayInMetadata = z.object({ paysplit_pay_in: z.literal('admin_test') });
+
+/**
+ * Paystack's published test card that succeeds with no PIN or OTP
+ * (https://paystack.com/docs/payments/test-payments). Works with test keys only.
+ */
+const TEST_CARD = { number: '4084084084084081', cvv: '408', expiry_month: '12' } as const;
+
+/** POST /charge and GET /transaction/verify answers. */
+const charge = z.object({
+  reference: z.string().min(1),
+  status: z.string().min(1),
+  gateway_response: z.string().nullish(),
+});
+
 const chargeSuccess = z.object({
   reference: z.string().min(1),
   status: z.string(),
@@ -81,6 +99,7 @@ const chargeSuccess = z.object({
   currency: z.string().length(3),
   paid_at: z.iso.datetime({ offset: true }),
   customer: customerRef,
+  metadata: z.unknown().optional(),
   authorization: z
     .object({
       sender_name: z.string().nullish(),
@@ -117,6 +136,7 @@ const assignFailed = z.object({
 /** Paystack (https://paystack.com/docs/api): dedicated virtual accounts and webhooks. */
 export function createPaystackPaymentProvider(config: PaystackConfig): PaymentProvider {
   const now = config.now ?? (() => new Date());
+  const testMode = config.secretKey.startsWith('sk_test_');
 
   async function call(method: 'GET' | 'POST', path: string, body?: object): Promise<unknown> {
     return (await request(method, path, body)).data;
@@ -306,6 +326,45 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
       }
     },
 
+    testMode,
+
+    async startTestPayIn(request) {
+      if (!testMode) throw new PaymentRejectedError('Test pay-ins need Paystack test keys');
+      const started = read(
+        charge,
+        await call('POST', '/charge', {
+          email: request.payerEmail,
+          amount: String(toProviderAmount(request.amountMinor)),
+          currency: request.currency,
+          reference: request.reference,
+          card: { ...TEST_CARD, expiry_year: String(now().getUTCFullYear() + 2) },
+          metadata: TEST_PAY_IN_METADATA,
+        }),
+        'charge',
+      );
+      return toTestPayInResult(started);
+    },
+
+    async verifyTestPayIn(reference) {
+      try {
+        const found = read(
+          charge,
+          await call('GET', `/transaction/verify/${encodeURIComponent(reference)}`),
+          'transaction',
+        );
+        return toTestPayInResult(found);
+      } catch (error) {
+        // Paystack answers an unknown reference with a 404, or a 400 coded not_found.
+        if (
+          error instanceof PaymentRejectedError &&
+          (error.httpStatus === 404 || error.providerCode?.includes('not_found') === true)
+        ) {
+          return null;
+        }
+        throw error;
+      }
+    },
+
     verifyWebhook(rawBody, headers) {
       if (!hasValidSignature(rawBody, headers)) throw new InvalidWebhookSignatureError();
       let json: unknown;
@@ -376,6 +435,36 @@ function toTransferResult(
   };
 }
 
+/**
+ * Charge statuses: `success` and `failed` are final; `pending`/`ongoing`/`processing` are on their
+ * way. Anything else asks for a PIN, OTP or redirect, which a server-side test pay-in cannot give.
+ */
+function toTestPayInResult(data: z.output<typeof charge>): TestPayInResult {
+  switch (data.status) {
+    case 'success':
+      return { reference: data.reference, state: 'successful', failureReason: null };
+    case 'pending':
+    case 'ongoing':
+    case 'processing':
+    case 'queued':
+      return { reference: data.reference, state: 'pending', failureReason: null };
+    case 'failed':
+    case 'abandoned':
+    case 'reversed':
+      return {
+        reference: data.reference,
+        state: 'failed',
+        failureReason: data.gateway_response ?? `The charge ${data.status}.`,
+      };
+    default:
+      return {
+        reference: data.reference,
+        state: 'failed',
+        failureReason: `The charge asked for ${data.status}, which a test pay-in cannot give.`,
+      };
+  }
+}
+
 /** Paystack takes amounts as JSON numbers; ours are bigint and capped far below 2^53. */
 function toProviderAmount(amountMinor: bigint): number {
   if (amountMinor <= 0n || amountMinor > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -392,7 +481,13 @@ export function toPaymentEvent(
   switch (eventType) {
     case 'charge.success': {
       const charge = chargeSuccess.parse(payload);
-      if (charge.channel !== 'dedicated_nuban') {
+      const origin =
+        charge.channel === 'dedicated_nuban'
+          ? 'collection_account'
+          : testPayInMetadata.safeParse(charge.metadata).success
+            ? 'admin_test'
+            : undefined;
+      if (!origin) {
         return { type: 'ignored', reason: `charge channel ${charge.channel ?? 'unknown'}` };
       }
       if (charge.status !== 'success') {
@@ -400,6 +495,7 @@ export function toPaymentEvent(
       }
       return {
         type: 'pay_in.succeeded',
+        origin,
         customerReference: charge.customer.customer_code,
         reference: charge.reference,
         amountMinor: BigInt(charge.amount),

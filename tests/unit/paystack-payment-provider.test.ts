@@ -271,6 +271,7 @@ describe('Paystack events', () => {
   it('reads a transfer into a dedicated account as a pay-in, in kobo', () => {
     expect(event('charge-success-dedicated-nuban')).toEqual({
       type: 'pay_in.succeeded',
+      origin: 'collection_account',
       customerReference: 'CUS_xnxdt6s1zg1f4nx',
       reference: '1640115246',
       amountMinor: 50_000_000n,
@@ -280,6 +281,16 @@ describe('Paystack events', () => {
       senderName: 'ACME PAYROLL LTD',
       senderBank: 'Demo Bank',
       narration: 'December salary',
+    });
+  });
+
+  it('reads a card charge carrying our test pay-in metadata as a test pay-in', () => {
+    expect(event('charge-success-test-pay-in')).toMatchObject({
+      type: 'pay_in.succeeded',
+      origin: 'admin_test',
+      reference: '8e0f3c8a-1d2b-4c5e-9f60-7a8b9c0d1e2f',
+      amountMinor: 25_000_000n,
+      feeMinor: 200_000n,
     });
   });
 
@@ -416,5 +427,70 @@ describe('Paystack transfers', () => {
     expect(read('transfer-reversed')).toMatchObject({
       transfer: { state: 'reversed', failureReason: 'Beneficiary bank returned the funds' },
     });
+  });
+});
+
+describe('Paystack test pay-ins', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const request = {
+    reference: '8e0f3c8a-1d2b-4c5e-9f60-7a8b9c0d1e2f',
+    amountMinor: 25_000_000n,
+    currency: 'NGN',
+    payerEmail: 'ada@example.com',
+  };
+
+  it('charges the published test card with our reference and metadata', async () => {
+    const fetchMock = respondInOrder([200, fixture('charge-test-card-success')]);
+    await expect(provider.startTestPayIn(request)).resolves.toEqual({
+      reference: request.reference,
+      state: 'successful',
+      failureReason: null,
+    });
+    expect(call(fetchMock, 0)).toEqual({
+      url: 'https://api.paystack.co/charge',
+      method: 'POST',
+      auth: `Bearer ${SECRET_KEY}`,
+      body: {
+        email: 'ada@example.com',
+        amount: '25000000',
+        currency: 'NGN',
+        reference: request.reference,
+        card: { number: '4084084084084081', cvv: '408', expiry_month: '12', expiry_year: '2028' },
+        metadata: { paysplit_pay_in: 'admin_test' },
+      },
+    });
+  });
+
+  it('refuses to run with live keys', async () => {
+    const live = createPaystackPaymentProvider({ ...config, secretKey: 'sk_live_unit' });
+    const fetchMock = respondInOrder();
+    expect(live.testMode).toBe(false);
+    await expect(live.startTestPayIn(request)).rejects.toBeInstanceOf(PaymentRejectedError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a charge that asks for a PIN or OTP as failed', async () => {
+    respondInOrder([
+      200,
+      { status: true, data: { reference: request.reference, status: 'send_otp' } },
+    ]);
+    await expect(provider.startTestPayIn(request)).resolves.toMatchObject({ state: 'failed' });
+  });
+
+  it('verifies by reference, and answers null when Paystack never got it', async () => {
+    const fetchMock = respondInOrder(
+      [200, fixture('charge-test-card-success')],
+      [400, fixture('transaction-not-found')],
+    );
+    await expect(provider.verifyTestPayIn(request.reference)).resolves.toMatchObject({
+      state: 'successful',
+    });
+    expect(call(fetchMock, 0).url).toBe(
+      `https://api.paystack.co/transaction/verify/${request.reference}`,
+    );
+    await expect(provider.verifyTestPayIn(request.reference)).resolves.toBeNull();
   });
 });

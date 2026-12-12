@@ -13,6 +13,12 @@ import { createRateLimiters, ipRateLimitOptions } from './http/rate-limits.js';
 import type { AccessTokenSigner } from './lib/access-tokens.js';
 import type { Logger } from './lib/logger.js';
 import type { PaymentProvider } from './ports/payment-provider.js';
+import { createAdminRouter } from './modules/admin/admin.routes.js';
+import { createAdminService } from './modules/admin/admin.service.js';
+import {
+  createAdminPayInsService,
+  type AdminPayInsService,
+} from './modules/admin/admin-pay-ins.service.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
@@ -68,6 +74,7 @@ export interface AppServices {
   splitsService: SplitsService;
   /** Undefined when payments are not configured. */
   transfersService: TransfersService | undefined;
+  adminPayInsService: AdminPayInsService;
 }
 
 const JSON_BODY_LIMIT = '100kb';
@@ -90,12 +97,13 @@ export function createServices(
     transfersService:
       paymentProvider &&
       createTransfersService({ db, provider: paymentProvider, logger, webAppUrl }),
+    adminPayInsService: createAdminPayInsService({ db, provider: paymentProvider, logger }),
   };
 }
 
 export function createApp(
   deps: AppDependencies,
-  { salaryAccountService, splitsService }: AppServices = createServices(deps),
+  { salaryAccountService, splitsService, adminPayInsService }: AppServices = createServices(deps),
 ): Express {
   const { env, db, logger, signer, verificationRouter, paymentProvider } = deps;
   const app = express();
@@ -122,6 +130,14 @@ export function createApp(
     onRemoved: (tx, wallet) => removeSplitRuleOfDestination(tx, { walletId: wallet.id }),
   });
   const splitRulesService = createSplitRulesService({ db });
+  const adminService = createAdminService({
+    db,
+    walletsService,
+    beneficiariesService,
+    splitRulesService,
+    splitsService,
+    adminPayInsService,
+  });
   const requireAuth = createRequireAuth(authService);
   const rateLimiters = createRateLimiters(env);
   const openApiDocument = buildOpenApiDocument();
@@ -178,6 +194,7 @@ export function createApp(
     }),
   );
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
+  app.use('/v1/admin', createAdminRouter({ adminService, adminPayInsService, requireAuth }));
   app.use(
     createPaystackWebhookRouter({
       db,

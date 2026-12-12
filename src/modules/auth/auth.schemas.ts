@@ -14,12 +14,12 @@ export const password = z
   .min(12, { error: 'Use at least 12 characters.' })
   .max(128, { error: 'Use at most 128 characters.' });
 
-const name = z.string().trim().min(1, { error: 'Required.' }).max(100);
+export const personName = z.string().trim().min(1, { error: 'Required.' }).max(100);
 
 const token = z.string().min(1).max(256);
 
 export const registerBody = z
-  .object({ firstName: name, lastName: name, email, password })
+  .object({ firstName: personName, lastName: personName, email, password })
   .strict()
   .meta({ id: 'RegisterRequest' });
 

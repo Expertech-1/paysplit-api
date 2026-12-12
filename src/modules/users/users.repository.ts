@@ -53,3 +53,13 @@ export async function findUserByIdForUpdate(db: Executor, id: string): Promise<U
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1).for('update');
   return user;
 }
+
+export async function updateUserNameAndPhone(
+  db: Executor,
+  userId: string,
+  fields: { firstName: string; lastName: string; phoneNumber: string },
+): Promise<User> {
+  const [user] = await db.update(users).set(fields).where(eq(users.id, userId)).returning();
+  if (!user) throw new Error(`User ${userId} was not updated`);
+  return user;
+}

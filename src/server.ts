@@ -77,6 +77,7 @@ if (paymentProvider && services.transfersService) {
       salaryAccountService: services.salaryAccountService,
       splitsService: services.splitsService,
       transfersService: services.transfersService,
+      adminPayInsService: services.adminPayInsService,
     }),
   );
 }

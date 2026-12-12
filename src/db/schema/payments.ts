@@ -60,6 +60,15 @@ export const salaryAccounts = pgTable(
 );
 
 /**
+ * Where a pay-in came from: a bank transfer into the collection account, or an admin's test
+ * pay-in (FR-32), which is never shown as a real salary payment.
+ */
+export const salaryReceiptOrigin = pgEnum('salary_receipt_origin', [
+  'collection_account',
+  'admin_test',
+]);
+
+/**
  * Money received into a salary account, one row per provider payment. The unique provider
  * reference makes a repeated webhook a no-op; the ledger transaction credits the salary account.
  */
@@ -79,6 +88,7 @@ export const salaryReceipts = pgTable(
     senderBank: text('sender_bank'),
     narration: text('narration'),
     paidAt: timestampTz('paid_at').notNull(),
+    origin: salaryReceiptOrigin('origin').notNull().default('collection_account'),
     ledgerTransactionId: uuid('ledger_transaction_id')
       .notNull()
       .references(() => ledgerTransactions.id, { onDelete: 'restrict' }),
@@ -129,4 +139,5 @@ export const providerEvents = pgTable(
 export type SalaryAccount = typeof salaryAccounts.$inferSelect;
 export type SalaryAccountStatus = (typeof salaryAccountStatus.enumValues)[number];
 export type SalaryReceipt = typeof salaryReceipts.$inferSelect;
+export type SalaryReceiptOrigin = (typeof salaryReceiptOrigin.enumValues)[number];
 export type ProviderEvent = typeof providerEvents.$inferSelect;

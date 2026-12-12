@@ -23,6 +23,8 @@ export type ErrorCode =
   | 'SALARY_ACCOUNT_REQUIRED'
   | 'NO_ACTIVE_RULES'
   | 'NOTHING_TO_SPLIT'
+  | 'PAY_IN_NOT_ALLOWED'
+  | 'TEST_PAY_INS_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
 /** Field path (e.g. "email") mapped to a human readable message. */
@@ -43,6 +45,9 @@ export class AppError extends Error {
 
 export const unauthenticated = () =>
   new AppError('UNAUTHENTICATED', 401, 'Authentication is required.');
+
+export const forbidden = () =>
+  new AppError('FORBIDDEN', 403, 'You do not have access to this page.');
 
 export const emailNotVerified = () =>
   new AppError('EMAIL_NOT_VERIFIED', 403, 'Verify your email address first.');

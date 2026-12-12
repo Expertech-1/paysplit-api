@@ -47,11 +47,15 @@ const totals = z.object({
 
 const executionFields = {
   id: z.uuid(),
-  trigger: z.enum(['automatic', 'manual']),
+  trigger: z.enum(['automatic', 'manual', 'admin_test']).meta({
+    description:
+      'automatic: the pay cycle split of a pay-in. manual: Run Now. admin_test: the split of a PaySplit test pay-in.',
+  }),
   payCycle: z.string().meta({ examples: ['2026-12'] }),
   status: z.enum(['pending', 'successful', 'partially_completed', 'failed']),
   salary: moneySchema.meta({
-    description: 'The salary payment (automatic) or the unallocated salary (Run Now) used.',
+    description:
+      'The pay-in (automatic, admin_test) or the unallocated salary (Run Now) the split used.',
   }),
   totals,
   createdAt: z.iso.datetime(),

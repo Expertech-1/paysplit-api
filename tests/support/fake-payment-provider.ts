@@ -7,6 +7,8 @@ import {
   type Bank,
   type CollectionAccountResult,
   type PaymentProvider,
+  type TestPayInRequest,
+  type TestPayInResult,
   type TransferRequest,
   type TransferResult,
 } from '../../src/ports/payment-provider.js';
@@ -127,6 +129,43 @@ export class FakePaymentProvider implements PaymentProvider {
     return created;
   }
 
+  testMode = true;
+  /** Test pay-ins the provider holds, by reference. */
+  readonly testPayIns = new Map<string, TestPayInResult & { request: TestPayInRequest }>();
+  readonly testPayInRequests: TestPayInRequest[] = [];
+  /** How the next test pay-in request goes, as for transfers. */
+  testPayInScript:
+    TestPayInResult['state'] | 'rejected' | 'unavailable' | 'unavailable_after_create' =
+    'successful';
+
+  startTestPayIn(request: TestPayInRequest): Promise<TestPayInResult> {
+    this.testPayInRequests.push(request);
+    if (!this.testMode) return Promise.reject(new PaymentRejectedError('Needs test keys'));
+    const existing = this.testPayIns.get(request.reference);
+    if (existing) {
+      return Promise.reject(new PaymentRejectedError('Duplicate Transaction Reference'));
+    }
+    const script = this.testPayInScript;
+    if (script === 'rejected') return Promise.reject(new PaymentRejectedError('Invalid amount'));
+    if (script === 'unavailable') return Promise.reject(new PaymentUnavailableError('timeout'));
+    const state = script === 'unavailable_after_create' ? 'successful' : script;
+    const created = {
+      request,
+      reference: request.reference,
+      state,
+      failureReason: state === 'failed' ? 'Declined' : null,
+    };
+    this.testPayIns.set(request.reference, created);
+    if (script === 'unavailable_after_create') {
+      return Promise.reject(new PaymentUnavailableError('timeout after create'));
+    }
+    return Promise.resolve(created);
+  }
+
+  verifyTestPayIn(reference: string): Promise<TestPayInResult | null> {
+    return Promise.resolve(this.testPayIns.get(reference) ?? null);
+  }
+
   verifyWebhook: PaymentProvider['verifyWebhook'] = (rawBody, headers) =>
     this.paystack.verifyWebhook(rawBody, headers);
 
@@ -142,6 +181,10 @@ export class FakePaymentProvider implements PaymentProvider {
     this.transferRequests.length = 0;
     this.transferScript = 'pending';
     this.transfersDown = false;
+    this.testMode = true;
+    this.testPayIns.clear();
+    this.testPayInRequests.length = 0;
+    this.testPayInScript = 'successful';
   }
 }
 
