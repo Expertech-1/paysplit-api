@@ -132,7 +132,7 @@ ADMIN_EMAIL=ops@example.com ADMIN_PASSWORD='<12+ characters>' ADMIN_FIRST_NAME=T
 ADMIN_LAST_NAME=Admin ADMIN_PHONE_NUMBER=08031234567 pnpm admin:seed
 ```
 
-The admin signs in on the web app's `/admin/login` and can reset the password through the normal
+The admin signs in on the web app's `/login` (admins land on `/admin`) and can reset the password through the normal
 forgot-password email.
 
 Admin test pay-ins (FR-32) need the Paystack **test** secret key: the API charges Paystack's
