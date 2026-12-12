@@ -71,6 +71,20 @@
       "when": 1797065862260,
       "tag": "0009_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797069025553,
+      "tag": "0010_transaction_history_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797069026278,
+      "tag": "0011_user_transactions",
+      "breakpoints": true
     }
   ]
 }

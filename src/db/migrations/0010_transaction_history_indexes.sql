@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "salary_receipts_ledger_transaction_key" ON "salary_receipts" USING btree ("ledger_transaction_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "split_allocations_ledger_transaction_key" ON "split_allocations" USING btree ("ledger_transaction_id");

@@ -100,6 +100,7 @@ export const salaryReceipts = pgTable(
       table.providerReference,
     ),
     index('salary_receipts_user_paid_at_idx').on(table.userId, table.paidAt),
+    uniqueIndex('salary_receipts_ledger_transaction_key').on(table.ledgerTransactionId),
     check('salary_receipts_amount_positive', sql`${table.amountMinor} > 0`),
     check(
       'salary_receipts_fee_range',

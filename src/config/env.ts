@@ -89,6 +89,7 @@ const envSchema = z
     // Run Now moves money: a few confirmed runs per 15 minutes is plenty for a person.
     RATE_LIMIT_SPLIT_RUNS_PER_IP: z.coerce.number().int().positive().default(30),
     RATE_LIMIT_SPLIT_RUNS_PER_USER: z.coerce.number().int().positive().default(10),
+    RATE_LIMIT_DOCUMENTS_PER_USER: z.coerce.number().int().positive().default(60),
 
     SENTRY_DSN: z.url().optional(),
   })

@@ -15,6 +15,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { Executor } from '../../db/client.js';
+import { containing, escapeLike } from '../../db/like.js';
 import {
   auditEvents,
   kycVerifications,
@@ -35,16 +36,6 @@ import {
 interface Page {
   limit: number;
   offset: number;
-}
-
-/** `value` with LIKE's escape character and wildcards taken literally. */
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
-/** `value` as a LIKE pattern that matches it anywhere. */
-function containing(value: string): string {
-  return `%${escapeLike(value)}%`;
 }
 
 export async function countCustomers(db: Executor): Promise<{ total: number; verified: number }> {
