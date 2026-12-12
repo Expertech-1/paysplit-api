@@ -140,6 +140,17 @@ describe('Paystack collection accounts', () => {
     expect((error as Error).message).toMatch(/validated/);
   });
 
+  it("treats a feature the business lacks (403) as a refusal, keeping Paystack's reason", async () => {
+    respondInOrder(
+      [200, fixture('customer-created')],
+      [403, { status: false, message: 'Dedicated NUBAN is not available for your business' }],
+    );
+
+    const error = await provider.openCollectionAccount(holder).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PaymentRejectedError);
+    expect((error as Error).message).toBe('Dedicated NUBAN is not available for your business');
+  });
+
   it.each([
     ['a bad key', 401, fixture('invalid-key')],
     ['an outage', 503, { status: false, message: 'Service unavailable' }],
