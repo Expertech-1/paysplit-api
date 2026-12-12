@@ -167,8 +167,9 @@ export function createPaystackPaymentProvider(config: PaystackConfig): PaymentPr
     }
     const parsed = envelope.safeParse(await response.json().catch(() => null));
     const message = parsed.success ? parsed.data.message : undefined;
-    // Bad keys (401/403), throttling (429) and outages (5xx) are on our side or temporary.
-    if (response.status >= 500 || [401, 403, 429].includes(response.status) || !parsed.success) {
+    // A bad key (401), throttling (429) and outages (5xx) are on our side or temporary. A 403 is
+    // a feature the business lacks (e.g. "Dedicated NUBAN is not available"): retrying can't fix it.
+    if (response.status >= 500 || [401, 429].includes(response.status) || !parsed.success) {
       throw new PaymentUnavailableError(
         `Paystack ${endpoint} answered HTTP ${response.status}${message ? `: ${message}` : ''}`,
       );
