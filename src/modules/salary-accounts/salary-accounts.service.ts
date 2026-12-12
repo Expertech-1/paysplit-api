@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { salaryReceiptPosting } from '../../core/ledger/salary-receipt.js';
 import type { Database, Executor } from '../../db/client.js';
 import type { SalaryAccount, SalaryReceipt, User } from '../../db/schema/index.js';
@@ -192,7 +193,9 @@ export function createSalaryAccountService(deps: {
     return db.transaction(async (tx) => {
       // A test pay-in names its user through our own record of it, never the event alone.
       const testPayIn =
-        event.origin === 'admin_test' ? await findAdminPayIn(tx, event.reference) : undefined;
+        event.origin === 'admin_test' && z.uuid().safeParse(event.reference).success
+          ? await findAdminPayIn(tx, event.reference)
+          : undefined;
       if (event.origin === 'admin_test' && !testPayIn) {
         logger.error({ reference: event.reference }, 'Test pay-in webhook with no admin pay-in');
         return 'no admin pay-in for reference';

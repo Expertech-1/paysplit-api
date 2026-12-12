@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   adminPayIns,
   auditEvents,
+  providerEvents,
   salaryReceipts,
   splitExecutions,
   users,
@@ -323,6 +324,16 @@ describe('admin test pay-ins', () => {
   it('ignores a test pay-in webhook PaySplit did not start', async () => {
     await readyCustomer();
     await confirmTestPayIn(randomUUID());
+    await deliverWebhook(
+      ctx.app,
+      webhookBody('charge-success-test-pay-in', { id: 1, reference: 'not-a-uuid' }),
+    ).expect(200);
+    await ctx.runPaymentJobs();
+    const events = await ctx.db.select().from(providerEvents);
+    expect(events.map((event) => event.outcome)).toEqual([
+      'no admin pay-in for reference',
+      'no admin pay-in for reference',
+    ]);
     expect(await ctx.db.select().from(salaryReceipts)).toHaveLength(0);
   });
 
