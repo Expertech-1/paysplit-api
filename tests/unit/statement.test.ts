@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statementTotals } from '../../src/core/ledger/statement.js';
+import { runningBalances, statementTotals } from '../../src/core/ledger/statement.js';
 import { minorToDecimal } from '../../src/core/money/money.js';
 
 describe('statementTotals', () => {
@@ -35,5 +35,14 @@ describe('minorToDecimal', () => {
     [9_007_199_254_740_993n, '90071992547409.93'],
   ])('%s → %s', (minor, decimal) => {
     expect(minorToDecimal(minor)).toBe(decimal);
+  });
+});
+
+describe('runningBalances', () => {
+  it('gives the balance after each transaction, ending at the closing balance', () => {
+    const nets = [50_000n, 0n, -5_000n];
+    expect(runningBalances(1_000n, nets)).toEqual([51_000n, 51_000n, 46_000n]);
+    expect(runningBalances(1_000n, nets).at(-1)).toBe(statementTotals(1_000n, nets).closingMinor);
+    expect(runningBalances(1_000n, [])).toEqual([]);
   });
 });

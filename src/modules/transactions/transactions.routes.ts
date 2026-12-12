@@ -21,8 +21,10 @@ function sendFile(res: Response, file: DownloadableFile): void {
 export function createTransactionsRouter(deps: {
   transactionsService: TransactionsService;
   requireAuth: RequestHandler;
+  /** Receipt and statement downloads are limited per user. */
+  documentsByUser: RequestHandler;
 }): Router {
-  const { transactionsService: service, requireAuth } = deps;
+  const { transactionsService: service, requireAuth, documentsByUser } = deps;
   const router = Router();
 
   router.get('/transactions', requireAuth, async (req, res) => {
@@ -36,13 +38,13 @@ export function createTransactionsRouter(deps: {
     res.json(await service.get(userId, id));
   });
 
-  router.get('/transactions/:id/receipt', requireAuth, async (req, res) => {
+  router.get('/transactions/:id/receipt', requireAuth, documentsByUser, async (req, res) => {
     const { userId } = requireAuthContext(req);
     const { id } = parse(transactionParams, req.params);
     sendFile(res, await service.receipt(userId, id));
   });
 
-  router.get('/statements', requireAuth, async (req, res) => {
+  router.get('/statements', requireAuth, documentsByUser, async (req, res) => {
     const { userId } = requireAuthContext(req);
     sendFile(res, await service.statement(userId, parse(statementQuery, req.query)));
   });

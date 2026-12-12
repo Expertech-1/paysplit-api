@@ -196,7 +196,14 @@ export function createApp(
       runsByUser: rateLimiters.splitRunsByUser,
     }),
   );
-  app.use('/v1', createTransactionsRouter({ transactionsService, requireAuth }));
+  app.use(
+    '/v1',
+    createTransactionsRouter({
+      transactionsService,
+      requireAuth,
+      documentsByUser: rateLimiters.documentsByUser,
+    }),
+  );
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
   app.use('/v1/admin', createAdminRouter({ adminService, adminPayInsService, requireAuth }));
   app.use(

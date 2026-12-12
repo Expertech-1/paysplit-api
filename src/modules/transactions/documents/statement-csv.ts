@@ -18,13 +18,18 @@ const HEADER = [
   'Currency',
 ];
 
-/**
- * A spreadsheet cell: quoted, with a leading formula character neutralised so names a user typed
- * (wallets, beneficiaries) can never run as a formula when the file is opened (CSV injection).
- */
+/** A spreadsheet cell, quoted (RFC 4180). */
 function cell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${safe.replace(/"/g, '""')}"`;
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Text with a leading formula character neutralised, so names a user typed (wallets,
+ * beneficiaries) never run as a formula when the file is opened (CSV injection). Amounts are
+ * left alone so negative numbers stay numbers.
+ */
+function text(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
 const amount = (minor: bigint) => (minor === 0n ? '' : minorToDecimal(minor));
@@ -36,9 +41,9 @@ function lineCells(line: StatementLine, currency: string): string[] {
     formatLagosDateTime(new Date(transaction.createdAt)),
     transaction.id,
     TRANSACTION_TYPE_LABELS[transaction.type],
-    transaction.description,
-    transaction.source.name,
-    transaction.destination.name,
+    text(transaction.description),
+    text(transaction.source.name),
+    text(transaction.destination.name),
     TRANSACTION_STATUS_LABELS[transaction.status],
     amount(netMinor > 0n ? netMinor : 0n),
     amount(netMinor < 0n ? -netMinor : 0n),

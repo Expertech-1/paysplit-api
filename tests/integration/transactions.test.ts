@@ -238,6 +238,13 @@ describe('transaction history', () => {
     expect(detail.completedAt).not.toBeNull();
   });
 
+  it('shows no fee when the provider charged none', async () => {
+    const { client } = await splitUser();
+    const allocation = byType((await client.list()).transactions, 'wallet_allocation');
+    const detail = (await client.get(`/v1/transactions/${allocation?.id ?? ''}`).expect(200)).body;
+    expect(detail.fee).toBeNull();
+  });
+
   it("never shows one user's transactions to another", async () => {
     const { client } = await splitUser();
     const [mine] = (await client.list()).transactions;

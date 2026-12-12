@@ -29,6 +29,7 @@ export interface RateLimiters {
   kycSubmissionsByUser: RequestHandler;
   bankLookupsByUser: RequestHandler;
   splitRunsByUser: RequestHandler;
+  documentsByUser: RequestHandler;
 }
 
 const COMMON_OPTIONS = {
@@ -58,6 +59,7 @@ export function createRateLimiters(
     | 'RATE_LIMIT_KYC_PER_USER'
     | 'RATE_LIMIT_BANK_LOOKUPS_PER_USER'
     | 'RATE_LIMIT_SPLIT_RUNS_PER_USER'
+    | 'RATE_LIMIT_DOCUMENTS_PER_USER'
   >,
 ): RateLimiters {
   const common = COMMON_OPTIONS;
@@ -95,6 +97,12 @@ export function createRateLimiters(
       ...common,
       limit: env.RATE_LIMIT_SPLIT_RUNS_PER_USER,
       keyGenerator: (req) => `split-run:${req.auth?.userId ?? 'anonymous'}`,
+    }),
+    // Receipts and statements are drawn on request. Mount after requireAuth.
+    documentsByUser: rateLimit({
+      ...common,
+      limit: env.RATE_LIMIT_DOCUMENTS_PER_USER,
+      keyGenerator: (req) => `documents:${req.auth?.userId ?? 'anonymous'}`,
     }),
   };
 }

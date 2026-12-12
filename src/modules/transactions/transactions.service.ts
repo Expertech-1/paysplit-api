@@ -1,4 +1,4 @@
-import { statementTotals } from '../../core/ledger/statement.js';
+import { runningBalances, statementTotals } from '../../core/ledger/statement.js';
 import { endOfLagosDay, startOfLagosDay } from '../../core/time/lagos.js';
 import type { Database } from '../../db/client.js';
 import { AppError } from '../../lib/errors.js';
@@ -81,15 +81,13 @@ export function createTransactionsService(deps: {
       });
     }
 
-    let balanceMinor = openingMinor;
-    const lines: StatementLine[] = rows.map((row) => {
-      balanceMinor += row.transaction.netMinor;
-      return {
-        transaction: toTransactionSummary(row),
-        netMinor: row.transaction.netMinor,
-        balanceAfterMinor: balanceMinor,
-      };
-    });
+    const netMinors = rows.map((row) => row.transaction.netMinor);
+    const balances = runningBalances(openingMinor, netMinors);
+    const lines: StatementLine[] = rows.map((row, index) => ({
+      transaction: toTransactionSummary(row),
+      netMinor: row.transaction.netMinor,
+      balanceAfterMinor: balances[index] ?? openingMinor,
+    }));
     const accountNumber = salaryAccount?.accountNumber;
     return {
       holder: { name: `${user.firstName} ${user.lastName}`, email: user.email },
@@ -104,10 +102,7 @@ export function createTransactionsService(deps: {
       from: query.from,
       to: query.to,
       generatedAt: now(),
-      totals: statementTotals(
-        openingMinor,
-        rows.map((row) => row.transaction.netMinor),
-      ),
+      totals: statementTotals(openingMinor, netMinors),
       lines,
     };
   }

@@ -25,3 +25,9 @@ export function statementTotals(
     closingMinor: openingMinor + moneyInMinor - moneyOutMinor,
   };
 }
+
+/** The balance after each transaction, in order, starting from the opening balance. */
+export function runningBalances(openingMinor: bigint, netMinors: readonly bigint[]): bigint[] {
+  let balanceMinor = openingMinor;
+  return netMinors.map((netMinor) => (balanceMinor += netMinor));
+}

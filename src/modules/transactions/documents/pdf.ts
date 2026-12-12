@@ -1,10 +1,11 @@
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import PDFDocument from 'pdfkit';
 
 // Noto Sans covers ₦ and the Yoruba, Igbo and Hausa letters in names; the built-in PDF fonts do not.
-const FONT_FILES = {
-  regular: fileURLToPath(new URL('../../../../assets/fonts/NotoSans-Regular.ttf', import.meta.url)),
-  bold: fileURLToPath(new URL('../../../../assets/fonts/NotoSans-Bold.ttf', import.meta.url)),
+// Read once at start-up (a missing font fails the boot, not a download).
+const FONTS = {
+  regular: readFileSync(new URL('../../../../assets/fonts/NotoSans-Regular.ttf', import.meta.url)),
+  bold: readFileSync(new URL('../../../../assets/fonts/NotoSans-Bold.ttf', import.meta.url)),
 };
 
 /** Brand colours from the web app's design tokens (src/styles/tokens.css in paysplit-web). */
@@ -28,8 +29,8 @@ export function createPdf(title: string): { doc: Pdf; bytes: Promise<Buffer> } {
     bufferPages: true,
     info: { Title: title, Author: 'PaySplit', Creator: 'PaySplit' },
   });
-  doc.registerFont('regular', FONT_FILES.regular);
-  doc.registerFont('bold', FONT_FILES.bold);
+  doc.registerFont('regular', FONTS.regular);
+  doc.registerFont('bold', FONTS.bold);
   doc.font('regular').fillColor(COLORS.text);
   const bytes = new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];

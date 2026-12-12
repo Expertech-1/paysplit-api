@@ -120,7 +120,7 @@ function statusNote(row: TransactionRow): string | null {
     case 'pending':
       return 'Waiting for the bank to confirm this transfer. You do not need to do anything.';
     case 'retrying':
-      return 'We have not had a clear answer from the bank yet. We check with it and only send again if it never got the transfer, so it is never paid twice.';
+      return 'Sending to the bank. If the bank does not answer clearly, we check with it and send again only if it never got the transfer, so it is never paid twice. You do not need to do anything.';
     case 'failed': {
       const reason = transfer?.failureReason ? `The bank said: ${transfer.failureReason}. ` : '';
       return `${reason}The money is back in your salary account. Check the beneficiary's bank details, then use Run Now to try again.`;
@@ -138,7 +138,7 @@ function fee(row: TransactionRow): TransactionDto['fee'] {
   const { receipt, transfer, transaction } = row;
   if (transaction.type === 'reversal') return null;
   const feeMinor = receipt?.feeMinor ?? transfer?.feeMinor ?? null;
-  return feeMinor === null ? null : toMoney(feeMinor, transaction.currency);
+  return feeMinor === null || feeMinor === 0n ? null : toMoney(feeMinor, transaction.currency);
 }
 
 function completedAt(row: TransactionRow): Date | null {
