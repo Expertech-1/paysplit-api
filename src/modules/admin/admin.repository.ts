@@ -37,9 +37,14 @@ interface Page {
   offset: number;
 }
 
-/** `value` as a LIKE pattern that matches it anywhere, with its wildcards taken literally. */
+/** `value` with LIKE's escape character and wildcards taken literally. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/** `value` as a LIKE pattern that matches it anywhere. */
 function containing(value: string): string {
-  return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+  return `%${escapeLike(value)}%`;
 }
 
 export async function countCustomers(db: Executor): Promise<{ total: number; verified: number }> {
@@ -219,7 +224,7 @@ export async function listAuditEvents(
   if (filter.action) {
     const byAction = filter.action.includes('.')
       ? eq(auditEvents.action, filter.action)
-      : ilike(auditEvents.action, `${filter.action.replace(/_/g, '\\_')}.%`);
+      : ilike(auditEvents.action, `${escapeLike(filter.action)}.%`);
     conditions.push(byAction);
   }
   if (filter.actorUserId) conditions.push(eq(auditEvents.actorUserId, filter.actorUserId));
