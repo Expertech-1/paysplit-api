@@ -49,6 +49,19 @@ export async function updateUserProfile(
   return user;
 }
 
+export async function updateActivityEmails(
+  db: Executor,
+  userId: string,
+  activityEmails: boolean,
+): Promise<User | undefined> {
+  const [user] = await db
+    .update(users)
+    .set({ activityEmails })
+    .where(eq(users.id, userId))
+    .returning();
+  return user;
+}
+
 export async function findUserByIdForUpdate(db: Executor, id: string): Promise<User | undefined> {
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1).for('update');
   return user;

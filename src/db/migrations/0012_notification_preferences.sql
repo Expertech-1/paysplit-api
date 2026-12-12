@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "activity_emails" boolean DEFAULT true NOT NULL;

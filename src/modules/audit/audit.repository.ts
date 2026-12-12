@@ -14,6 +14,7 @@ export type AuditAction =
   | 'auth.password_reset'
   | 'auth.password_changed'
   | 'profile.updated'
+  | 'notifications.updated'
   | 'kyc.identity_verified'
   | 'kyc.identity_failed'
   | 'kyc.liveness_failed'

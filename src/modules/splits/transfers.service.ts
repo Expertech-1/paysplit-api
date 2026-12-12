@@ -228,7 +228,7 @@ export function createTransfersService(deps: {
         },
       });
       const user = await findUserById(tx, transfer.userId);
-      if (user) {
+      if (user?.activityEmails) {
         await enqueueEmail(
           tx,
           to === 'successful'

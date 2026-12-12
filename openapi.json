@@ -652,6 +652,62 @@
         }
       }
     },
+    "/v1/me/notifications": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Turn salary and transfer emails on or off",
+        "description": "Covers salary-received and transfer succeeded/failed emails. Account and security emails (verification, sign-in alerts, password changes, KYC and salary account status) are always sent. Recorded in the audit log.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotificationsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/kyc": {
       "get": {
         "tags": [
@@ -4098,6 +4154,18 @@
           "NG"
         ]
       },
+      "UpdateNotificationsRequest": {
+        "type": "object",
+        "properties": {
+          "activityEmails": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "activityEmails"
+        ],
+        "additionalProperties": false
+      },
       "SubmitIdentityRequest": {
         "type": "object",
         "properties": {
@@ -4677,6 +4745,10 @@
               "string",
               "null"
             ]
+          },
+          "activityEmails": {
+            "type": "boolean",
+            "description": "Whether salary-received and transfer emails are sent. Account and security emails are always sent."
           }
         },
         "required": [
@@ -4687,7 +4759,8 @@
           "role",
           "emailVerified",
           "country",
-          "phoneNumber"
+          "phoneNumber",
+          "activityEmails"
         ],
         "additionalProperties": false
       },

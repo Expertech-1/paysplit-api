@@ -64,6 +64,8 @@ function as(accessToken: string) {
     get: (id: string) => request(ctx.app).get(`/v1/splits/${id}`).set(auth),
     preview: () => request(ctx.app).get('/v1/splits/preview').set(auth),
     run: (idempotencyKey: string = randomUUID()) => post('/v1/splits/run', { idempotencyKey }),
+    notifications: (activityEmails: boolean) =>
+      request(ctx.app).put('/v1/me/notifications').set(auth).send({ activityEmails }),
   };
 }
 
@@ -247,6 +249,17 @@ describe('transfers', () => {
     expect(await ledgerTotal()).toBe('0');
     const subjects = (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
     expect(subjects).toContain('A transfer did not go through');
+  });
+
+  it('skips transfer emails when the user turned activity emails off', async () => {
+    const { client, transfer } = await withPendingTransfer();
+    await client.notifications(false).expect(200);
+
+    await transferWebhook('transfer-failed', transfer.id);
+
+    expect(await client.salary()).toBe(SALARY.toString());
+    const subjects = (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
+    expect(subjects).not.toContain('A transfer did not go through');
   });
 
   it('never moves a finished transfer back, and handles a later reversal', async () => {

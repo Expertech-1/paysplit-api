@@ -190,6 +190,22 @@ describe('Paystack webhook', () => {
     expect(await auditActions()).toContain('salary.received');
   });
 
+  it('skips the salary email when the user turned activity emails off', async () => {
+    const accessToken = await signUpWithApprovedKyc(ctx);
+    await ctx.runPaymentJobs();
+    await request(ctx.app)
+      .put('/v1/me/notifications')
+      .set({ Authorization: `Bearer ${accessToken}` })
+      .send({ activityEmails: false })
+      .expect(200);
+
+    await deliver(webhookBody('charge-success-dedicated-nuban')).expect(200);
+    await ctx.runPaymentJobs();
+
+    expect(await ctx.db.select().from(salaryReceipts)).toHaveLength(1);
+    expect(await emailSubjects()).not.toContain('Salary received');
+  });
+
   it('books the provider fee so every ledger transaction balances', async () => {
     await withActiveAccount();
     await deliver(webhookBody('charge-success-dedicated-nuban')).expect(200);

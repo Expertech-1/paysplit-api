@@ -1,6 +1,6 @@
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { bearerAuth, errorResponses, jsonBody, jsonResponse } from '../../openapi/common.js';
-import { updateProfileBody, userSchema } from './users.schemas.js';
+import { updateNotificationsBody, updateProfileBody, userSchema } from './users.schemas.js';
 
 export const usersPaths: ZodOpenApiPathsObject = {
   '/v1/me': {
@@ -25,6 +25,20 @@ export const usersPaths: ZodOpenApiPathsObject = {
       responses: {
         '200': jsonResponse('The updated user', userSchema),
         ...errorResponses(400, 401, 403, 409),
+      },
+    },
+  },
+  '/v1/me/notifications': {
+    put: {
+      tags: ['Users'],
+      summary: 'Turn salary and transfer emails on or off',
+      description:
+        'Covers salary-received and transfer succeeded/failed emails. Account and security emails (verification, sign-in alerts, password changes, KYC and salary account status) are always sent. Recorded in the audit log.',
+      security: bearerAuth,
+      requestBody: jsonBody(updateNotificationsBody),
+      responses: {
+        '200': jsonResponse('The updated user', userSchema),
+        ...errorResponses(400, 401),
       },
     },
   },
