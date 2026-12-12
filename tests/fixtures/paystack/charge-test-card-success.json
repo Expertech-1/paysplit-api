@@ -1,0 +1,14 @@
+{
+  "status": true,
+  "message": "Charge attempted",
+  "data": {
+    "amount": 25000000,
+    "currency": "NGN",
+    "transaction_date": "2026-12-12T09:29:58.000Z",
+    "status": "success",
+    "reference": "8e0f3c8a-1d2b-4c5e-9f60-7a8b9c0d1e2f",
+    "domain": "test",
+    "gateway_response": "Approved",
+    "channel": "card"
+  }
+}

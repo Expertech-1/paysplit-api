@@ -51,6 +51,27 @@ export interface TransferResult {
   failureReason: string | null;
 }
 
+/**
+ * A test-mode pay-in (FR-32): the provider charges its own test instrument and pays the amount in
+ * for the payer, then confirms it with a pay-in webhook like any other.
+ */
+export interface TestPayInRequest {
+  /** Our unique id for the pay-in: repeating it never charges twice. */
+  reference: string;
+  amountMinor: bigint;
+  currency: string;
+  /** The collection account holder's email, which the provider knows them by. */
+  payerEmail: string;
+}
+
+/** The provider's view of a test pay-in. Only the webhook confirms the money arrived. */
+export interface TestPayInResult {
+  reference: string;
+  state: 'pending' | 'successful' | 'failed';
+  /** For support: the provider's words on a failure. */
+  failureReason: string | null;
+}
+
 /** A webhook whose signature checked out, before it is understood. */
 export interface VerifiedWebhook {
   /** Unique per event at the provider: the same delivery retried has the same key. */
@@ -65,6 +86,8 @@ export type PaymentEvent =
   | { type: 'collection_account.failed'; customerReference: string; reason: string }
   | {
       type: 'pay_in.succeeded';
+      /** A bank transfer into a collection account, or a test pay-in we started. */
+      origin: 'collection_account' | 'admin_test';
       customerReference: string;
       /** The provider's unique reference for the payment. */
       reference: string;
@@ -100,6 +123,15 @@ export interface PaymentProvider {
   initiateTransfer(request: TransferRequest): Promise<TransferResult>;
   /** The transfer with this reference, or null when the provider never received it. */
   verifyTransfer(reference: string): Promise<TransferResult | null>;
+  /** True with sandbox credentials: only then can test pay-ins run. */
+  readonly testMode: boolean;
+  /**
+   * Starts a test pay-in. Throws PaymentRejectedError outside test mode and
+   * PaymentUnavailableError when the outcome is unknown: verify before trying again.
+   */
+  startTestPayIn(request: TestPayInRequest): Promise<TestPayInResult>;
+  /** The test pay-in with this reference, or null when the provider never received it. */
+  verifyTestPayIn(reference: string): Promise<TestPayInResult | null>;
   /** Throws InvalidWebhookSignatureError unless the raw body is signed by the provider. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): VerifiedWebhook;
   toPaymentEvent(webhook: Pick<VerifiedWebhook, 'eventType' | 'payload'>): PaymentEvent;

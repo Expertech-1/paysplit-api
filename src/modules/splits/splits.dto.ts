@@ -49,9 +49,7 @@ function toSummary(
     trigger: execution.trigger,
     payCycle: execution.payCycle,
     status: execution.status,
-    salary: money(
-      execution.trigger === 'automatic' ? execution.baseMinor : execution.availableMinor,
-    ),
+    salary: money(execution.trigger === 'manual' ? execution.availableMinor : execution.baseMinor),
     totals: {
       toWallets: money(toWallets),
       toBeneficiaries: money(toBeneficiaries),

@@ -1,5 +1,6 @@
 import { formatMinor } from '../../core/money/money.js';
 import type { EmailMessage } from '../../ports/email-provider.js';
+import type { SalaryReceiptOrigin } from '../../db/schema/index.js';
 
 interface Recipient {
   email: string;
@@ -25,9 +26,27 @@ export function salaryAccountReadyEmail(
 
 export function salaryReceivedEmail(
   to: Recipient,
-  receipt: { amountMinor: bigint; currency: string; senderName: string | null },
+  receipt: {
+    amountMinor: bigint;
+    currency: string;
+    senderName: string | null;
+    origin: SalaryReceiptOrigin;
+  },
   webAppUrl: string,
 ): EmailMessage {
+  const amount = formatMinor(receipt.amountMinor, receipt.currency);
+  if (receipt.origin === 'admin_test') {
+    return {
+      to: to.email,
+      subject: 'Test pay-in received',
+      text: [
+        `Hi ${to.firstName},`,
+        '',
+        `A PaySplit test pay-in of ${amount} arrived in your salary account. It is test money, not a salary payment.`,
+        `${webAppUrl}/dashboard`,
+      ].join('\n'),
+    };
+  }
   const from = receipt.senderName ? ` from ${receipt.senderName}` : '';
   return {
     to: to.email,
@@ -35,7 +54,7 @@ export function salaryReceivedEmail(
     text: [
       `Hi ${to.firstName},`,
       '',
-      `${formatMinor(receipt.amountMinor, receipt.currency)} arrived in your PaySplit salary account${from}.`,
+      `${amount} arrived in your PaySplit salary account${from}.`,
       `${webAppUrl}/dashboard`,
     ].join('\n'),
   };

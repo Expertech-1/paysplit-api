@@ -37,6 +37,7 @@ Without `RESEND_API_KEY` and `EMAIL_FROM`, emails are queued in `outbox_messages
 | `pnpm db:migrate` / `pnpm db:migrate:prod` | Apply migrations (idempotent) with tsx / from `dist/` |
 | `pnpm openapi`                             | Regenerate `openapi.json` (CI fails if it is stale)   |
 | `pnpm keys:generate`                       | Print a new Ed25519 key pair for access tokens        |
+| `pnpm admin:seed` / `pnpm admin:seed:prod` | Create the admin from `ADMIN_*` env vars (idempotent) |
 
 ## API
 
@@ -60,6 +61,9 @@ Without `RESEND_API_KEY` and `EMAIL_FROM`, emails are queued in `outbox_messages
 | `GET /v1/kyc`                       | Bearer | KYC status and next step                                  |
 | `POST /v1/kyc/identity`             | Bearer | Verify a BVN or NIN                                       |
 | `POST /v1/kyc/liveness`             | Bearer | Selfie liveness check; approves KYC                       |
+
+The full list, including wallets, beneficiaries, split rules, splits and the admin routes under
+`/v1/admin` (admins only), is in `openapi.json`.
 
 Errors always look like `{ "error": { "code": "VALIDATION_ERROR", "message": "...", "fields": { "email": "..." } } }`.
 

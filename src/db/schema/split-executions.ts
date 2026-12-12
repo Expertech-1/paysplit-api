@@ -24,7 +24,7 @@ import {
 import { users } from './users.js';
 import { wallets } from './wallets.js';
 
-export const splitTrigger = pgEnum('split_trigger', ['automatic', 'manual']);
+export const splitTrigger = pgEnum('split_trigger', ['automatic', 'manual', 'admin_test']);
 export const splitExecutionStatus = pgEnum('split_execution_status', [
   'pending',
   'successful',
@@ -34,7 +34,8 @@ export const splitExecutionStatus = pgEnum('split_execution_status', [
 
 /**
  * One run of a user's active rules (FR-18). The partial unique index allows one automatic run
- * per user and pay cycle; a manual run is unique per client idempotency key.
+ * per user and pay cycle; a manual run is unique per client idempotency key. An admin_test run
+ * splits one admin test pay-in (FR-32). A pay-in is split by at most one run.
  */
 export const splitExecutions = pgTable(
   'split_executions',
@@ -65,9 +66,11 @@ export const splitExecutions = pgTable(
       .on(table.userId, table.payCycle)
       .where(sql`${table.trigger} = 'automatic'`),
     uniqueIndex('split_executions_idempotency_key').on(table.userId, table.idempotencyKey),
+    uniqueIndex('split_executions_salary_receipt_key').on(table.salaryReceiptId),
+    // Compared as text: a value added to an enum cannot be used in the transaction that adds it.
     check(
       'split_executions_trigger_check',
-      sql`(${table.trigger} = 'automatic' and ${table.salaryReceiptId} is not null) or (${table.trigger} = 'manual' and ${table.idempotencyKey} is not null)`,
+      sql`(${table.trigger}::text in ('automatic', 'admin_test') and ${table.salaryReceiptId} is not null) or (${table.trigger}::text = 'manual' and ${table.idempotencyKey} is not null)`,
     ),
     check(
       'split_executions_amounts_check',
@@ -191,6 +194,7 @@ export const transfers = pgTable(
 );
 
 export type SplitExecution = typeof splitExecutions.$inferSelect;
+export type SplitTrigger = (typeof splitTrigger.enumValues)[number];
 export type SplitExecutionStatus = (typeof splitExecutionStatus.enumValues)[number];
 export type SplitAllocation = typeof splitAllocations.$inferSelect;
 export type SplitAllocationStatus = (typeof splitAllocationStatus.enumValues)[number];

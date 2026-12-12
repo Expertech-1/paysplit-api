@@ -10,3 +10,4 @@ export * from './beneficiaries.js';
 export * from './wallets.js';
 export * from './split-rules.js';
 export * from './split-executions.js';
+export * from './admin-pay-ins.js';

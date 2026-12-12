@@ -27,6 +27,7 @@ export interface TestContext {
 }
 
 const TABLES = [
+  'admin_pay_ins',
   'transfers',
   'split_allocations',
   'split_executions',
@@ -73,6 +74,7 @@ export function useTestApp(overrides: NodeJS.ProcessEnv = {}): TestContext {
         salaryAccountService: context.services.salaryAccountService,
         splitsService: context.services.splitsService,
         transfersService: requireTransfers(context.services),
+        adminPayInsService: context.services.adminPayInsService,
       }),
     });
     while ((await worker.runOnce()) > 0);

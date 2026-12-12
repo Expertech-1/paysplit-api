@@ -121,6 +121,25 @@ Dedicated accounts must be enabled on the Paystack business. If opening an accou
 a message about customer validation, the business category needs identity validation; the
 failure reason is stored on `salary_accounts.failure_reason`.
 
+### 9. Admin account and test pay-ins
+
+Admins never sign up. Create one once (safe to repeat), from your machine against the production
+database, with the variables set only for that command:
+
+```sh
+DATABASE_URL='<owner or paysplit_api pooler URL>' DATABASE_CA_CERT="$(cat prod-ca.crt)" \
+ADMIN_EMAIL=ops@example.com ADMIN_PASSWORD='<12+ characters>' ADMIN_FIRST_NAME=Tolu \
+ADMIN_LAST_NAME=Admin ADMIN_PHONE_NUMBER=08031234567 pnpm admin:seed
+```
+
+The admin signs in on the web app's `/login` (admins land on `/admin`) and can reset the password through the normal
+forgot-password email.
+
+Admin test pay-ins (FR-32) need the Paystack **test** secret key: the API charges Paystack's
+published test card (`4084 0840 8408 4081`, no PIN or OTP) for the user, with our pay-in id as
+the reference. Paystack then sends the usual `charge.success` webhook, which confirms the pay-in
+and runs the user's split. With a live key, test pay-ins answer 409.
+
 ## Later changes
 
 - New migrations need nothing extra: merge to `main` and CI applies them before Render deploys.

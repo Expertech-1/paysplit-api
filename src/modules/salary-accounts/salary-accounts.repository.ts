@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Executor } from '../../db/client.js';
 import {
   salaryAccounts,
@@ -124,4 +124,15 @@ export async function findSalaryReceiptById(
 ): Promise<SalaryReceipt | undefined> {
   const [row] = await db.select().from(salaryReceipts).where(eq(salaryReceipts.id, id)).limit(1);
   return row;
+}
+
+export async function findSalaryReceiptsByIds(
+  db: Executor,
+  ids: readonly string[],
+): Promise<SalaryReceipt[]> {
+  if (ids.length === 0) return [];
+  return db
+    .select()
+    .from(salaryReceipts)
+    .where(inArray(salaryReceipts.id, [...ids]));
 }

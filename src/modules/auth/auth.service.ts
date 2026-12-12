@@ -212,6 +212,7 @@ export function createAuthService({
           subjectType: 'session',
           subjectId: familyId,
           context,
+          metadata: { role: user.role },
         });
         if (user.emailVerifiedAt) await enqueueEmail(tx, newLoginEmail(user, context, now()));
         return tokens;

@@ -53,3 +53,26 @@ export async function findUserByIdForUpdate(db: Executor, id: string): Promise<U
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1).for('update');
   return user;
 }
+
+export async function updateUserNameAndPhone(
+  db: Executor,
+  userId: string,
+  fields: { firstName: string; lastName: string; phoneNumber: string },
+): Promise<User> {
+  const [user] = await db.update(users).set(fields).where(eq(users.id, userId)).returning();
+  if (!user) throw new Error(`User ${userId} was not updated`);
+  return user;
+}
+
+/** An admin is created verified: there is no sign-up or email step for admins. */
+export async function insertAdminUser(
+  db: Executor,
+  admin: NewUser & { country: string; phoneNumber: string },
+): Promise<User> {
+  const [created] = await db
+    .insert(users)
+    .values({ ...admin, role: 'admin', emailVerifiedAt: new Date() })
+    .returning();
+  if (!created) throw new Error('Admin was not inserted');
+  return created;
+}

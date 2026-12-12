@@ -311,3 +311,15 @@ export async function claimUnsplitSalaryReceipts(db: Executor, userId: string): 
     )
     .onConflictDoNothing();
 }
+
+/** The splits of these pay-ins (automatic or test), at most one each. */
+export async function findExecutionsBySalaryReceipts(
+  db: Executor,
+  salaryReceiptIds: readonly string[],
+): Promise<SplitExecution[]> {
+  if (salaryReceiptIds.length === 0) return [];
+  return db
+    .select()
+    .from(splitExecutions)
+    .where(inArray(splitExecutions.salaryReceiptId, [...salaryReceiptIds]));
+}

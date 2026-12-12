@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { salaryReceiptPosting } from '../../core/ledger/salary-receipt.js';
 import type { Database, Executor } from '../../db/client.js';
 import type { SalaryAccount, SalaryReceipt, User } from '../../db/schema/index.js';
@@ -11,6 +12,8 @@ import {
   type PaymentEvent,
   type PaymentProvider,
 } from '../../ports/payment-provider.js';
+import { findAdminPayIn } from '../admin/admin-pay-ins.repository.js';
+import { confirmAdminPayIn } from '../admin/admin-pay-ins.service.js';
 import { recordAuditEvent } from '../audit/audit.repository.js';
 import { assertKycApproved } from '../kyc/kyc.service.js';
 import {
@@ -188,12 +191,19 @@ export function createSalaryAccountService(deps: {
   async function recordPayIn(event: PayIn): Promise<string> {
     const payments = requireProvider();
     return db.transaction(async (tx) => {
+      // A test pay-in names its user through our own record of it, never the event alone.
+      const testPayIn =
+        event.origin === 'admin_test' && z.uuid().safeParse(event.reference).success
+          ? await findAdminPayIn(tx, event.reference)
+          : undefined;
+      if (event.origin === 'admin_test' && !testPayIn) {
+        logger.error({ reference: event.reference }, 'Test pay-in webhook with no admin pay-in');
+        return 'no admin pay-in for reference';
+      }
       // The lock serialises every pay-in (and later every split) for this user.
-      const account = await findSalaryAccountByCustomerForUpdate(
-        tx,
-        payments.name,
-        event.customerReference,
-      );
+      const account = testPayIn
+        ? await findSalaryAccountForUpdate(tx, testPayIn.userId)
+        : await findSalaryAccountByCustomerForUpdate(tx, payments.name, event.customerReference);
       if (!account) {
         logger.error(
           { provider: payments.name, reference: event.reference },
@@ -236,8 +246,10 @@ export function createSalaryAccountService(deps: {
         senderBank: event.senderBank,
         narration: event.narration,
         paidAt: event.paidAt,
+        origin: event.origin,
         ledgerTransactionId,
       });
+      if (testPayIn) await confirmAdminPayIn(tx, testPayIn.id, receipt);
       await recordAuditEvent(tx, {
         action: 'salary.received',
         actorUserId: null,
@@ -248,6 +260,7 @@ export function createSalaryAccountService(deps: {
           userId: account.userId,
           provider: payments.name,
           reference: event.reference,
+          origin: event.origin,
           amountMinor: event.amountMinor.toString(),
           currency: event.currency,
         },
@@ -369,5 +382,6 @@ function toReceiptDto(receipt: SalaryReceipt) {
     senderBank: receipt.senderBank,
     narration: receipt.narration,
     paidAt: receipt.paidAt.toISOString(),
+    origin: receipt.origin,
   };
 }
