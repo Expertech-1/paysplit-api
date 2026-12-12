@@ -12,5 +12,6 @@ export function toUserDto(user: User): UserDto {
     emailVerified: user.emailVerifiedAt !== null,
     country: isCountryCode(user.country) ? user.country : null,
     phoneNumber: user.phoneNumber,
+    activityEmails: user.activityEmails,
   };
 }

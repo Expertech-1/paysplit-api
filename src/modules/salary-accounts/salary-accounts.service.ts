@@ -266,7 +266,7 @@ export function createSalaryAccountService(deps: {
         },
       });
       const user = await findUserById(tx, account.userId);
-      if (user) await enqueueEmail(tx, salaryReceivedEmail(user, event, webAppUrl));
+      if (user?.activityEmails) await enqueueEmail(tx, salaryReceivedEmail(user, event, webAppUrl));
       await onSalaryReceived(tx, receipt);
       return 'salary receipt recorded';
     });

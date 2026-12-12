@@ -228,13 +228,11 @@ export function createTransfersService(deps: {
         },
       });
       const user = await findUserById(tx, transfer.userId);
-      if (user) {
-        await enqueueEmail(
-          tx,
-          to === 'successful'
-            ? transferSucceededEmail(user, transfer, webAppUrl)
-            : transferFailedEmail(user, transfer, webAppUrl),
-        );
+      // A failed or reversed transfer needs the user to act, so that alert ignores the preference.
+      if (user && to !== 'successful') {
+        await enqueueEmail(tx, transferFailedEmail(user, transfer, webAppUrl));
+      } else if (user?.activityEmails) {
+        await enqueueEmail(tx, transferSucceededEmail(user, transfer, webAppUrl));
       }
       logger.info({ transferId: transfer.id, from, to }, 'Transfer status changed');
       return `transfer ${to}`;

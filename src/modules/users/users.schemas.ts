@@ -13,6 +13,10 @@ export const userSchema = z
     emailVerified: z.boolean(),
     country: countryCode.nullable(),
     phoneNumber: z.string().nullable().meta({ description: 'E.164, e.g. +2348031234567' }),
+    activityEmails: z.boolean().meta({
+      description:
+        'Whether salary-received and transfer-sent emails are sent. Failed-transfer, account and security emails are always sent.',
+    }),
   })
   .meta({ id: 'User' });
 
@@ -40,3 +44,10 @@ export const updateProfileBody = z
   .meta({ id: 'UpdateProfileRequest' });
 
 export type ProfileInput = z.output<typeof updateProfileBody>;
+
+export const updateNotificationsBody = z
+  .object({ activityEmails: z.boolean() })
+  .strict()
+  .meta({ id: 'UpdateNotificationsRequest' });
+
+export type NotificationsInput = z.output<typeof updateNotificationsBody>;

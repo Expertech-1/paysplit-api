@@ -4,12 +4,22 @@ import { AppError, emailNotVerified, unauthenticated } from '../../lib/errors.js
 import { recordAuditEvent } from '../audit/audit.repository.js';
 import { findKycVerification } from '../kyc/kyc.repository.js';
 import { toUserDto } from './users.dto.js';
-import { findUserById, findUserByIdForUpdate, updateUserProfile } from './users.repository.js';
-import type { ProfileInput, UserDto } from './users.schemas.js';
+import {
+  findUserById,
+  findUserByIdForUpdate,
+  updateActivityEmails,
+  updateUserProfile,
+} from './users.repository.js';
+import type { NotificationsInput, ProfileInput, UserDto } from './users.schemas.js';
 
 export interface UsersService {
   getMe(userId: string): Promise<UserDto>;
   updateProfile(userId: string, profile: ProfileInput, context: RequestContext): Promise<UserDto>;
+  updateNotifications(
+    userId: string,
+    input: NotificationsInput,
+    context: RequestContext,
+  ): Promise<UserDto>;
 }
 
 export function createUsersService({ db }: { db: Database }): UsersService {
@@ -42,6 +52,26 @@ export function createUsersService({ db }: { db: Database }): UsersService {
           subjectType: 'user',
           subjectId: userId,
           metadata: { country: profile.country, countryChanged: user.country !== profile.country },
+        });
+        return toUserDto(updated);
+      });
+    },
+
+    async updateNotifications(userId, { activityEmails }, context) {
+      return db.transaction(async (tx) => {
+        const user = await findUserByIdForUpdate(tx, userId);
+        if (!user) throw unauthenticated();
+        if (!user.emailVerifiedAt) throw emailNotVerified();
+        if (user.activityEmails === activityEmails) return toUserDto(user);
+        const updated = await updateActivityEmails(tx, userId, activityEmails);
+        if (!updated) throw unauthenticated();
+        await recordAuditEvent(tx, {
+          action: 'notifications.updated',
+          actorUserId: userId,
+          context,
+          subjectType: 'user',
+          subjectId: userId,
+          metadata: { activityEmails },
         });
         return toUserDto(updated);
       });

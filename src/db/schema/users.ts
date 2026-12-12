@@ -1,4 +1,4 @@
-import { pgEnum, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, pgEnum, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestampTz } from './columns.js';
 
 export const userRole = pgEnum('user_role', ['user', 'admin']);
@@ -17,6 +17,8 @@ export const users = pgTable(
     // Set at profile setup: ISO 3166-1 alpha-2 country and an E.164 phone number.
     country: text('country'),
     phoneNumber: text('phone_number'),
+    // Salary-received and transfer-sent emails. Failed-transfer, account and security emails always go.
+    activityEmails: boolean('activity_emails').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: timestampTz('updated_at')
       .notNull()

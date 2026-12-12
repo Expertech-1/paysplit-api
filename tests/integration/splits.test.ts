@@ -64,6 +64,8 @@ function as(accessToken: string) {
     get: (id: string) => request(ctx.app).get(`/v1/splits/${id}`).set(auth),
     preview: () => request(ctx.app).get('/v1/splits/preview').set(auth),
     run: (idempotencyKey: string = randomUUID()) => post('/v1/splits/run', { idempotencyKey }),
+    notifications: (activityEmails: boolean) =>
+      request(ctx.app).put('/v1/me/notifications').set(auth).send({ activityEmails }),
   };
 }
 
@@ -247,6 +249,18 @@ describe('transfers', () => {
     expect(await ledgerTotal()).toBe('0');
     const subjects = (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
     expect(subjects).toContain('A transfer did not go through');
+  });
+
+  it('skips the transfer-sent email but still alerts a reversal when activity emails are off', async () => {
+    const subjects = async () =>
+      (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
+    const sent = await withPendingTransfer();
+    await sent.client.notifications(false).expect(200);
+    await transferWebhook('transfer-success', sent.transfer.id);
+    expect(await subjects()).not.toContain('Transfer sent');
+
+    await transferWebhook('transfer-reversed', sent.transfer.id, 860703116);
+    expect(await subjects()).toContain('A transfer did not go through');
   });
 
   it('never moves a finished transfer back, and handles a later reversal', async () => {
