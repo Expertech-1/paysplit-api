@@ -128,6 +128,7 @@ export const splitAllocations = pgTable(
   },
   (table) => [
     uniqueIndex('split_allocations_execution_rule_key').on(table.executionId, table.ruleId),
+    uniqueIndex('split_allocations_ledger_transaction_key').on(table.ledgerTransactionId),
     check(
       'split_allocations_amounts_check',
       sql`${table.requestedMinor} >= 0 and ${table.allocatedMinor} >= 0 and ${table.allocatedMinor} <= ${table.requestedMinor}`,

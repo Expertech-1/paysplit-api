@@ -1,8 +1,8 @@
-/** Pay cycles follow the Nigerian calendar month. */
-export const PAY_CYCLE_TIME_ZONE = 'Africa/Lagos';
+import { LAGOS_TIME_ZONE } from '../time/lagos.js';
 
+/** Pay cycles follow the Nigerian calendar month. */
 const monthFormat = new Intl.DateTimeFormat('en-CA', {
-  timeZone: PAY_CYCLE_TIME_ZONE,
+  timeZone: LAGOS_TIME_ZONE,
   year: 'numeric',
   month: '2-digit',
 });

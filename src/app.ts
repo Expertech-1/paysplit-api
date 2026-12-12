@@ -50,6 +50,8 @@ import {
   createTransfersService,
   type TransfersService,
 } from './modules/splits/transfers.service.js';
+import { createTransactionsRouter } from './modules/transactions/transactions.routes.js';
+import { createTransactionsService } from './modules/transactions/transactions.service.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
 import { buildOpenApiDocument } from './openapi/document.js';
@@ -130,6 +132,7 @@ export function createApp(
     onRemoved: (tx, wallet) => removeSplitRuleOfDestination(tx, { walletId: wallet.id }),
   });
   const splitRulesService = createSplitRulesService({ db });
+  const transactionsService = createTransactionsService({ db });
   const adminService = createAdminService({
     db,
     walletsService,
@@ -193,6 +196,7 @@ export function createApp(
       runsByUser: rateLimiters.splitRunsByUser,
     }),
   );
+  app.use('/v1', createTransactionsRouter({ transactionsService, requireAuth }));
   app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
   app.use('/v1/admin', createAdminRouter({ adminService, adminPayInsService, requireAuth }));
   app.use(

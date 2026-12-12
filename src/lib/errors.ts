@@ -25,6 +25,7 @@ export type ErrorCode =
   | 'NOTHING_TO_SPLIT'
   | 'PAY_IN_NOT_ALLOWED'
   | 'TEST_PAY_INS_UNAVAILABLE'
+  | 'RECEIPT_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
 /** Field path (e.g. "email") mapped to a human readable message. */
