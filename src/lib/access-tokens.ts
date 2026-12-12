@@ -15,13 +15,21 @@ export interface AccessTokenClaims {
   sessionId: string;
 }
 
+/**
+ * What a new token carries. `role` is a routing hint for the web app, which reads it without
+ * verifying; the API never trusts it and reads the role from the database on every request.
+ */
+export interface AccessTokenContent extends AccessTokenClaims {
+  role: 'user' | 'admin';
+}
+
 export interface IssuedAccessToken {
   token: string;
   expiresAt: Date;
 }
 
 export interface AccessTokenSigner {
-  issue(claims: AccessTokenClaims, now?: Date): Promise<IssuedAccessToken>;
+  issue(content: AccessTokenContent, now?: Date): Promise<IssuedAccessToken>;
   /** Returns the claims, or null for any invalid, expired or foreign token. */
   verify(token: string): Promise<AccessTokenClaims | null>;
 }
@@ -36,10 +44,10 @@ export async function createAccessTokenSigner(config: JwtConfig): Promise<Access
   const publicKey: CryptoKey = await importSPKI(config.JWT_PUBLIC_KEY, ALGORITHM);
 
   return {
-    async issue({ userId, sessionId }, now = new Date()) {
+    async issue({ userId, sessionId, role }, now = new Date()) {
       const issuedAt = Math.floor(now.getTime() / 1000);
       const expiresAt = issuedAt + ACCESS_TOKEN_TTL_SECONDS;
-      const token = await new SignJWT({ sid: sessionId })
+      const token = await new SignJWT({ sid: sessionId, role })
         .setProtectedHeader({ alg: ALGORITHM, kid: config.JWT_KEY_ID, typ: 'JWT' })
         .setSubject(userId)
         .setIssuer(config.JWT_ISSUER)
