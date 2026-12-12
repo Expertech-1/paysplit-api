@@ -31,14 +31,14 @@ export const usersPaths: ZodOpenApiPathsObject = {
   '/v1/me/notifications': {
     put: {
       tags: ['Users'],
-      summary: 'Turn salary and transfer emails on or off',
+      summary: 'Turn salary and transfer-sent emails on or off (needs a verified email)',
       description:
-        'Covers salary-received and transfer succeeded/failed emails. Account and security emails (verification, sign-in alerts, password changes, KYC and salary account status) are always sent. Recorded in the audit log.',
+        'Covers salary-received and transfer-sent emails. Failed or reversed transfer alerts and account and security emails (verification, sign-in alerts, password changes, KYC and salary account status) are always sent. A change is recorded in the audit log; saving the current value changes nothing.',
       security: bearerAuth,
       requestBody: jsonBody(updateNotificationsBody),
       responses: {
         '200': jsonResponse('The updated user', userSchema),
-        ...errorResponses(400, 401),
+        ...errorResponses(400, 401, 403),
       },
     },
   },

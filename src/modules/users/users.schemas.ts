@@ -15,7 +15,7 @@ export const userSchema = z
     phoneNumber: z.string().nullable().meta({ description: 'E.164, e.g. +2348031234567' }),
     activityEmails: z.boolean().meta({
       description:
-        'Whether salary-received and transfer emails are sent. Account and security emails are always sent.',
+        'Whether salary-received and transfer-sent emails are sent. Failed-transfer, account and security emails are always sent.',
     }),
   })
   .meta({ id: 'User' });

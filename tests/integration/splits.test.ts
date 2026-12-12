@@ -251,15 +251,16 @@ describe('transfers', () => {
     expect(subjects).toContain('A transfer did not go through');
   });
 
-  it('skips transfer emails when the user turned activity emails off', async () => {
-    const { client, transfer } = await withPendingTransfer();
-    await client.notifications(false).expect(200);
+  it('skips the transfer-sent email but still alerts a reversal when activity emails are off', async () => {
+    const subjects = async () =>
+      (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
+    const sent = await withPendingTransfer();
+    await sent.client.notifications(false).expect(200);
+    await transferWebhook('transfer-success', sent.transfer.id);
+    expect(await subjects()).not.toContain('Transfer sent');
 
-    await transferWebhook('transfer-failed', transfer.id);
-
-    expect(await client.salary()).toBe(SALARY.toString());
-    const subjects = (await ctx.db.select().from(outboxMessages)).map((m) => m.payload?.subject);
-    expect(subjects).not.toContain('A transfer did not go through');
+    await transferWebhook('transfer-reversed', sent.transfer.id, 860703116);
+    expect(await subjects()).toContain('A transfer did not go through');
   });
 
   it('never moves a finished transfer back, and handles a later reversal', async () => {

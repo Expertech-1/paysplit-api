@@ -59,6 +59,10 @@ export function createUsersService({ db }: { db: Database }): UsersService {
 
     async updateNotifications(userId, { activityEmails }, context) {
       return db.transaction(async (tx) => {
+        const user = await findUserByIdForUpdate(tx, userId);
+        if (!user) throw unauthenticated();
+        if (!user.emailVerifiedAt) throw emailNotVerified();
+        if (user.activityEmails === activityEmails) return toUserDto(user);
         const updated = await updateActivityEmails(tx, userId, activityEmails);
         if (!updated) throw unauthenticated();
         await recordAuditEvent(tx, {

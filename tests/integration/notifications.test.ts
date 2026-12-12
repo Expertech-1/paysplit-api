@@ -20,13 +20,14 @@ describe('notification preferences', () => {
     expect((await client.me().expect(200)).body.activityEmails).toBe(true);
   });
 
-  it('turns activity emails off and on, auditing each change', async () => {
+  it('turns activity emails off and on, auditing only real changes', async () => {
     const client = await signedIn();
 
     expect((await client.update({ activityEmails: false }).expect(200)).body.activityEmails).toBe(
       false,
     );
     expect((await client.me()).body.activityEmails).toBe(false);
+    await client.update({ activityEmails: true }).expect(200);
     await client.update({ activityEmails: true }).expect(200);
 
     const events = await ctx.db.select().from(auditEvents);
@@ -35,6 +36,18 @@ describe('notification preferences', () => {
         .filter((event) => event.action === 'notifications.updated')
         .map((event) => event.metadata),
     ).toEqual([{ activityEmails: false }, { activityEmails: true }]);
+  });
+
+  it('needs a verified email', async () => {
+    const user = newUser();
+    await request(ctx.app).post('/v1/auth/register').send(user).expect(202);
+    const { accessToken } = await login(ctx, user);
+    const response = await request(ctx.app)
+      .put('/v1/me/notifications')
+      .set({ Authorization: `Bearer ${accessToken}` })
+      .send({ activityEmails: false });
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('EMAIL_NOT_VERIFIED');
   });
 
   it('changes only the caller', async () => {

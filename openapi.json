@@ -657,8 +657,8 @@
         "tags": [
           "Users"
         ],
-        "summary": "Turn salary and transfer emails on or off",
-        "description": "Covers salary-received and transfer succeeded/failed emails. Account and security emails (verification, sign-in alerts, password changes, KYC and salary account status) are always sent. Recorded in the audit log.",
+        "summary": "Turn salary and transfer-sent emails on or off (needs a verified email)",
+        "description": "Covers salary-received and transfer-sent emails. Failed or reversed transfer alerts and account and security emails (verification, sign-in alerts, password changes, KYC and salary account status) are always sent. A change is recorded in the audit log; saving the current value changes nothing.",
         "security": [
           {
             "bearerAuth": []
@@ -697,6 +697,16 @@
           },
           "401": {
             "description": "Not authenticated or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4748,7 +4758,7 @@
           },
           "activityEmails": {
             "type": "boolean",
-            "description": "Whether salary-received and transfer emails are sent. Account and security emails are always sent."
+            "description": "Whether salary-received and transfer-sent emails are sent. Failed-transfer, account and security emails are always sent."
           }
         },
         "required": [

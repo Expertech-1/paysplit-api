@@ -17,7 +17,7 @@ export const users = pgTable(
     // Set at profile setup: ISO 3166-1 alpha-2 country and an E.164 phone number.
     country: text('country'),
     phoneNumber: text('phone_number'),
-    // Salary-received and transfer emails. Account and security emails are always sent.
+    // Salary-received and transfer-sent emails. Failed-transfer, account and security emails always go.
     activityEmails: boolean('activity_emails').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: timestampTz('updated_at')
