@@ -66,10 +66,14 @@ const bankList = z.array(z.object({ code: z.string().min(1), name: z.string().mi
 
 const resolvedAccount = z.object({ accountName: z.string().min(1) });
 
+/**
+ * Statuses stay open strings: the key is shared with other products, whose events must be
+ * ignored rather than fail to parse, and a status HePaid adds later reads as still pending.
+ */
 const transfer = z.object({
   id: z.string().min(1),
   reference: z.string().min(1),
-  status: z.enum(['Pending', 'Processing', 'Succeeded', 'Failed', 'Reversed']),
+  status: z.string().min(1),
   fee: z.number().int().nonnegative().nullish(),
   failureReason: z.string().nullish(),
 });
@@ -81,13 +85,13 @@ const testPayInMetadata = z.object({ paysplit_pay_in: z.literal('admin_test') })
 const transaction = z.object({
   id: z.string().min(1),
   reference: z.string().min(1),
-  status: z.enum(['Pending', 'Succeeded', 'Failed', 'Abandoned', 'PartiallyRefunded', 'Refunded']),
+  status: z.string().min(1),
   amount: z.number().int().positive(),
   currency: z.string().length(3),
   fee: z.number().int().nonnegative().nullish(),
   feeBearer: z.enum(['Organization', 'Customer']).nullish(),
   description: z.string().nullish(),
-  metadata: z.record(z.string(), z.string()).nullish(),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
   checkoutUrl: z.string().nullish(),
   paidAt: z.iso.datetime({ offset: true }).nullish(),
   failureReason: z.string().nullish(),
@@ -403,7 +407,7 @@ function toTransferResult(data: z.output<typeof transfer>): TransferResult {
   };
 }
 
-function transferState(status: z.output<typeof transfer>['status']): TransferResult['state'] {
+function transferState(status: string): TransferResult['state'] {
   switch (status) {
     case 'Succeeded':
       return 'successful';
@@ -411,21 +415,14 @@ function transferState(status: z.output<typeof transfer>['status']): TransferRes
       return 'failed';
     case 'Reversed':
       return 'reversed';
-    case 'Pending':
-    case 'Processing':
+    default:
       return 'pending';
   }
 }
 
+/** `Pending`, and any status HePaid adds later, waits for the webhook. */
 function toTestPayInResult(data: z.output<typeof transaction>): TestPayInResult {
   switch (data.status) {
-    case 'Pending':
-      return {
-        reference: data.reference,
-        state: 'pending',
-        checkoutUrl: data.checkoutUrl ?? null,
-        failureReason: null,
-      };
     case 'Succeeded':
     case 'PartiallyRefunded':
     case 'Refunded':
@@ -442,6 +439,13 @@ function toTestPayInResult(data: z.output<typeof transaction>): TestPayInResult 
         state: 'failed',
         checkoutUrl: null,
         failureReason: data.failureReason ?? `The payment was ${data.status.toLowerCase()}.`,
+      };
+    default:
+      return {
+        reference: data.reference,
+        state: 'pending',
+        checkoutUrl: data.checkoutUrl ?? null,
+        failureReason: null,
       };
   }
 }
@@ -495,10 +499,11 @@ export function toPaymentEvent(
     return toPayIn(event.transaction, 'collection_account', event.virtualAccount.reference);
   }
   if (eventType === 'payment.succeeded') {
-    const payment = transaction.parse(payload);
-    if (!testPayInMetadata.safeParse(payment.metadata).success) {
+    // Other products' payments arrive too: look for our marker before reading the rest.
+    if (!testPayInMetadata.safeParse(payload.metadata).success) {
       return { type: 'ignored', reason: 'payment not started by a PaySplit test pay-in' };
     }
+    const payment = transaction.parse(payload);
     return toPayIn(payment, 'admin_test', payment.reference);
   }
   if (TRANSFER_EVENTS.has(eventType)) {

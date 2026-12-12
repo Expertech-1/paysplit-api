@@ -162,6 +162,18 @@ describe('salary account', () => {
     expect((await client.get()).body.status).toBe('active');
   });
 
+  it('opens a new account for a user whose active account is at an earlier provider', async () => {
+    const client = await withActiveAccount();
+    await ctx.db.update(salaryAccounts).set({ provider: 'paystack', accountNumber: '1111111111' });
+
+    expect((await client.request().expect(202)).body).toMatchObject({
+      status: 'active',
+      account: { accountNumber: '9930000737', bankName: 'Wema bank' },
+    });
+    expect(await onlyAccount()).toMatchObject({ provider: 'hepaid' });
+    expect(ctx.payments.opened).toHaveLength(2);
+  });
+
   it('stays pending when the provider does not answer, then fails if it never got the request', async () => {
     ctx.payments.openResult = 'unavailable';
     const client = as(await signUpWithApprovedKyc(ctx));

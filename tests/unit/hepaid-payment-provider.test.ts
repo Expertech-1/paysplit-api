@@ -389,6 +389,19 @@ describe('HePaid webhooks', () => {
     });
   });
 
+  it("ignores other products' payments whose metadata PaySplit could not read", () => {
+    expect(
+      toPaymentEvent('payment.succeeded', { metadata: { orderId: 42 }, amount: 'odd' }),
+    ).toMatchObject({ type: 'ignored' });
+  });
+
+  it('reads a transfer status HePaid adds later as still pending', () => {
+    const reversed = fixture('transfer-reversed') as { data: Record<string, unknown> };
+    expect(
+      toPaymentEvent('transfer.reversed', { ...reversed.data, status: 'Queued' }),
+    ).toMatchObject({ transfer: { state: 'pending', failureReason: null } });
+  });
+
   it('throws on a known event it cannot read, so the job retries and alerts', () => {
     expect(() => toPaymentEvent('virtual_account.credited', { transaction: {} })).toThrow();
   });

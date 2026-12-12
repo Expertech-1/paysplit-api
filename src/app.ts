@@ -213,7 +213,7 @@ export function createApp(
     createSalaryAccountRouter({
       salaryAccountService,
       requireAuth,
-      requestsByUser: rateLimiters.kycSubmissionsByUser,
+      requestsByUser: rateLimiters.salaryAccountOpeningsByUser,
     }),
   );
   app.use('/v1/admin', createAdminRouter({ adminService, adminPayInsService, requireAuth }));

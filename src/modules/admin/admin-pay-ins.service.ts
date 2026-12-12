@@ -203,11 +203,10 @@ export function createAdminPayInsService(deps: {
         await fail(tx, current, result.failureReason ?? 'The provider refused the pay-in.');
         return;
       }
-      if (current.status === 'queued' || result.checkoutUrl !== current.checkoutUrl) {
-        await updateOpenAdminPayIn(tx, payIn.id, {
-          status: 'pending',
-          checkoutUrl: result.checkoutUrl,
-        });
+      // A check may answer without the checkout link: keep the one the provider gave first.
+      const checkoutUrl = result.checkoutUrl ?? current.checkoutUrl;
+      if (current.status === 'queued' || checkoutUrl !== current.checkoutUrl) {
+        await updateOpenAdminPayIn(tx, payIn.id, { status: 'pending', checkoutUrl });
       }
       if (check <= MAX_PAY_IN_CHECKS) {
         await enqueueOutboxMessage(

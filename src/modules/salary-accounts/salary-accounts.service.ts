@@ -144,7 +144,8 @@ export function createSalaryAccountService(deps: {
   ): Promise<SalaryAccount> {
     if (!isCountryCode(user.country)) throw new Error('Salary account needs a supported country');
     const existing = await findSalaryAccountForUpdate(tx, user.id);
-    if (existing?.status === 'active') return existing;
+    // An account at an earlier provider no longer receives money: open one here instead.
+    if (existing?.status === 'active' && existing.provider === payments.name) return existing;
     const reusable =
       existing?.status === 'pending' &&
       existing.provider === payments.name &&
@@ -157,6 +158,11 @@ export function createSalaryAccountService(deps: {
           provider: payments.name,
           status: 'pending',
           customerReference,
+          providerAccountId: null,
+          accountNumber: null,
+          accountName: null,
+          bankName: null,
+          activatedAt: null,
           failureReason: null,
         })
       : await insertSalaryAccount(tx, {
@@ -189,7 +195,11 @@ export function createSalaryAccountService(deps: {
     );
   }
 
-  /** FR-06: the number must be the one KYC verified, so nobody opens an account in another's name. */
+  /**
+   * The number must be of the type KYC verified and end in the digits it kept. KYC stores only
+   * the last four, so this catches mistakes rather than proving the full number; the provider
+   * checks the number against the account holder's name.
+   */
   async function assertVerifiedIdentity(
     tx: Executor,
     userId: string,
