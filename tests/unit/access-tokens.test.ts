@@ -6,21 +6,29 @@ import { testEnv } from '../support/test-env.js';
 
 const env = testEnv();
 const claims = { userId: randomUUID(), sessionId: randomUUID() };
+const content = { ...claims, role: 'user' as const };
 
 describe('access tokens', () => {
   it('round-trips claims and expires after 15 minutes', async () => {
     const signer = await createAccessTokenSigner(env);
     const now = new Date();
-    const { token, expiresAt } = await signer.issue(claims, now);
+    const { token, expiresAt } = await signer.issue(content, now);
     expect(await signer.verify(token)).toEqual(claims);
     expect(expiresAt.getTime() - Math.floor(now.getTime() / 1000) * 1000).toBe(
       ACCESS_TOKEN_TTL_SECONDS * 1000,
     );
   });
 
+  it('carries the role as a routing hint for the web app', async () => {
+    const signer = await createAccessTokenSigner(env);
+    const { token } = await signer.issue({ ...claims, role: 'admin' });
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString());
+    expect(payload).toMatchObject({ sub: claims.userId, sid: claims.sessionId, role: 'admin' });
+  });
+
   it('rejects an expired token', async () => {
     const signer = await createAccessTokenSigner(env);
-    const { token } = await signer.issue(claims, new Date(Date.now() - 16 * 60 * 1000));
+    const { token } = await signer.issue(content, new Date(Date.now() - 16 * 60 * 1000));
     expect(await signer.verify(token)).toBeNull();
   });
 
@@ -32,7 +40,7 @@ describe('access tokens', () => {
       { JWT_KEY_ID: 'old-key' },
     ]) {
       const other = await createAccessTokenSigner({ ...env, ...override });
-      const { token } = await other.issue(claims);
+      const { token } = await other.issue(content);
       expect(await signer.verify(token)).toBeNull();
     }
   });
@@ -45,13 +53,13 @@ describe('access tokens', () => {
       JWT_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
       JWT_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
     });
-    const { token } = await other.issue(claims);
+    const { token } = await other.issue(content);
     expect(await signer.verify(token)).toBeNull();
   });
 
   it('rejects tampered, unsigned and malformed tokens', async () => {
     const signer = await createAccessTokenSigner(env);
-    const { token } = await signer.issue(claims);
+    const { token } = await signer.issue(content);
     const [header, , signature] = token.split('.');
     const forgedPayload = Buffer.from(
       JSON.stringify({ sub: randomUUID(), sid: claims.sessionId }),

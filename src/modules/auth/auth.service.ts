@@ -121,7 +121,10 @@ export function createAuthService({
       ip: context.ip,
       userAgent: context.userAgent,
     });
-    const access = await signer.issue({ userId: user.id, sessionId: familyId }, issuedAt);
+    const access = await signer.issue(
+      { userId: user.id, sessionId: familyId, role: user.role },
+      issuedAt,
+    );
     return {
       accessToken: access.token,
       accessTokenExpiresAt: access.expiresAt,
