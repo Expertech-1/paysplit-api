@@ -129,8 +129,16 @@ a build that includes KYC: the API refuses to start in production without it. Sa
 
 ### 9. Admin account and test pay-ins
 
-Admins never sign up. Create one once (safe to repeat), from your machine against the production
-database, with the variables set only for that command:
+Admins never sign up. Create one once (safe to repeat) from GitHub, with no setup on your machine:
+
+1. **Settings > Secrets and variables > Actions > New repository secret**: name `ADMIN_PASSWORD`,
+   value the admin's password (12+ characters).
+2. **Actions > Create admin > Run workflow**: enter the admin's email (not a customer's), first
+   name, last name and Nigerian mobile number, then **Run workflow**. It uses the same database
+   secrets as the migration job and prints "Admin created."
+
+Or from your machine against the production database, with the variables set only for that
+command:
 
 ```sh
 DATABASE_URL='<owner or paysplit_api pooler URL>' DATABASE_CA_CERT="$(cat prod-ca.crt)" \

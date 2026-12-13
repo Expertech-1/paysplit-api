@@ -25,7 +25,7 @@
     "openapi": "tsx scripts/generate-openapi.ts",
     "keys:generate": "tsx scripts/generate-keys.ts",
     "admin:seed": "tsx --env-file-if-exists=.env src/modules/admin/seed-admin.ts",
-    "admin:seed:prod": "node dist/modules/admin/seed-admin.js"
+    "admin:seed:prod": "pnpm build && node dist/modules/admin/seed-admin.js"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
