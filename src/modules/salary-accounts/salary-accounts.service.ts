@@ -122,13 +122,14 @@ export function createSalaryAccountService(deps: {
     // Salary owed to the user is a credit (negative) on their salary ledger account.
     const balance = -(await getLedgerAccountBalance(db, account.ledgerAccountId));
     const receipts = await listSalaryReceipts(db, account.userId, RECENT_RECEIPTS);
+    // An account opened with an earlier provider (Paystack) no longer receives money, whatever
+    // state it was left in: the user is asked to open one here, keeping balance and receipts.
+    const status =
+      provider && account.provider !== provider.name ? 'not_requested' : account.status;
     return {
-      status: account.status,
+      status,
       account:
-        account.status === 'active' &&
-        account.accountNumber &&
-        account.accountName &&
-        account.bankName
+        status === 'active' && account.accountNumber && account.accountName && account.bankName
           ? {
               accountNumber: account.accountNumber,
               accountName: account.accountName,

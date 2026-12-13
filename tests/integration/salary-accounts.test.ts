@@ -174,6 +174,24 @@ describe('salary account', () => {
     expect(ctx.payments.opened).toHaveLength(2);
   });
 
+  it.each(['pending', 'failed', 'active'] as const)(
+    'asks again for an account left %s at an earlier provider',
+    async (status) => {
+      const client = await withActiveAccount();
+      await ctx.db
+        .update(salaryAccounts)
+        .set({ provider: 'paystack', status, customerReference: 'CUS_old' });
+
+      expect((await client.get().expect(200)).body).toMatchObject({
+        status: 'not_requested',
+        account: null,
+        balance: { amountMinor: '0', currency: 'NGN' },
+      });
+      expect((await client.request().expect(202)).body.status).toBe('active');
+      expect(await onlyAccount()).toMatchObject({ provider: 'hepaid', status: 'active' });
+    },
+  );
+
   it('stays pending when the provider does not answer, then fails if it never got the request', async () => {
     ctx.payments.openResult = 'unavailable';
     const client = as(await signUpWithApprovedKyc(ctx));
