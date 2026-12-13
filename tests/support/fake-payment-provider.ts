@@ -9,6 +9,7 @@ import {
   type AccountHolder,
   type Bank,
   type CollectionAccountResult,
+  type PayInEvent,
   type PaymentProvider,
   type TestPayInRequest,
   type TestPayInResult,
@@ -59,6 +60,27 @@ export class FakePaymentProvider implements PaymentProvider {
 
   findCollectionAccount(reference: string): Promise<CollectionAccountResult | null> {
     return Promise.resolve(this.collectionAccounts.get(reference) ?? null);
+  }
+
+  /** Confirmed credits into each account, newest first, by our opening reference. */
+  readonly credits = new Map<string, PayInEvent[]>();
+  creditsDown = false;
+
+  listCollectionAccountPayIns(reference: string): Promise<PayInEvent[]> {
+    if (this.creditsDown) return Promise.reject(new PaymentUnavailableError('fake outage'));
+    return Promise.resolve([...(this.credits.get(reference) ?? [])]);
+  }
+
+  /** A bank transfer into the account, as the gateway confirms it. */
+  credit(reference: string, payIn: Omit<PayInEvent, 'type' | 'origin' | 'customerReference'>) {
+    const credit: PayInEvent = {
+      type: 'pay_in.succeeded',
+      origin: 'collection_account',
+      customerReference: reference,
+      ...payIn,
+    };
+    this.credits.set(reference, [credit, ...(this.credits.get(reference) ?? [])]);
+    return credit;
   }
 
   /** Bank code → account number → holder name. */
@@ -164,6 +186,7 @@ export class FakePaymentProvider implements PaymentProvider {
       request,
       reference: request.reference,
       state,
+      payIn: state === 'successful' ? testPayIn(request) : null,
       checkoutUrl: state === 'pending' ? checkoutUrl(request.reference) : null,
       failureReason: state === 'failed' ? 'Declined' : null,
     };
@@ -172,6 +195,17 @@ export class FakePaymentProvider implements PaymentProvider {
       return Promise.reject(new PaymentUnavailableError('timeout after create'));
     }
     return Promise.resolve(created);
+  }
+
+  /** The admin pays the sandbox checkout. */
+  payTestPayIn(reference: string) {
+    const payIn = this.testPayIns.get(reference);
+    if (!payIn) throw new Error(`No test pay-in ${reference}`);
+    Object.assign(payIn, {
+      state: 'successful',
+      payIn: testPayIn(payIn.request),
+      checkoutUrl: null,
+    });
   }
 
   verifyTestPayIn(reference: string): Promise<TestPayInResult | null> {
@@ -188,6 +222,8 @@ export class FakePaymentProvider implements PaymentProvider {
     this.openResult = activeAccount();
     this.opened.length = 0;
     this.collectionAccounts.clear();
+    this.credits.clear();
+    this.creditsDown = false;
     this.bankLookupsDown = false;
     this.lookups.length = 0;
     this.transfers.clear();
@@ -211,6 +247,22 @@ export function activeAccount(accountNumber = '9930000737'): CollectionAccountRe
       bankName: 'Wema bank',
       currency: 'NGN',
     },
+  };
+}
+
+function testPayIn(request: TestPayInRequest): PayInEvent {
+  return {
+    type: 'pay_in.succeeded',
+    origin: 'admin_test',
+    customerReference: request.reference,
+    reference: request.reference,
+    amountMinor: request.amountMinor,
+    feeMinor: 0n,
+    currency: request.currency,
+    paidAt: new Date(),
+    senderName: null,
+    senderBank: null,
+    narration: null,
   };
 }
 

@@ -77,10 +77,12 @@ export interface TestPayInRequest {
   returnUrl: string;
 }
 
-/** The provider's view of a test pay-in. Only the webhook confirms the money arrived. */
+/** The provider's view of a test pay-in. */
 export interface TestPayInResult {
   reference: string;
   state: 'pending' | 'successful' | 'failed';
+  /** The confirmed payment, once the provider has it: recorded like the pay-in webhook. */
+  payIn: PayInEvent | null;
   /** The sandbox checkout page that pays it, while it can still be paid. */
   checkoutUrl: string | null;
   /** For support: the provider's words on a failure. */
@@ -117,6 +119,9 @@ export type PaymentEvent =
   | { type: 'transfer.updated'; transfer: TransferResult }
   | { type: 'ignored'; reason: string };
 
+/** A confirmed payment into a salary account (or a test pay-in we started). */
+export type PayInEvent = Extract<PaymentEvent, { type: 'pay_in.succeeded' }>;
+
 /**
  * Payments for one region (HePaid for Nigeria). Adapters throw PaymentRejectedError when the
  * provider refuses a request for good (retrying cannot help) and PaymentUnavailableError when
@@ -128,6 +133,11 @@ export interface PaymentProvider {
   openCollectionAccount(holder: AccountHolder): Promise<CollectionAccountResult>;
   /** The account opened with this reference, or null when the provider never received it. */
   findCollectionAccount(reference: string): Promise<CollectionAccountResult | null>;
+  /**
+   * The latest confirmed pay-ins into the account with this reference, newest first. Polled when
+   * no webhook endpoint is configured; recording them is idempotent by their reference.
+   */
+  listCollectionAccountPayIns(reference: string): Promise<PayInEvent[]>;
   /** Banks that accept transfers to account numbers, sorted by name. */
   listBanks(): Promise<Bank[]>;
   /** The account holder's name, or null when the bank has no such account. */

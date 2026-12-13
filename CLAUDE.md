@@ -24,6 +24,7 @@ Node 22, Express 5, TypeScript strict (ESM), Drizzle ORM + drizzle-kit on Supaba
 - `src/core/money`, `src/core/ledger`, `src/core/split-engine`: pure domain code. No Express, no SDKs, no env access.
 - `src/ports/` interfaces; `src/adapters/<vendor>/` the only place vendor SDKs or HTTP calls are imported. `src/adapters/router.ts` picks an adapter by country.
 - `src/webhooks/` verify signature on raw body → insert `provider_events` (unique provider event id) → enqueue → 200.
+- Without `HEPAID_WEBHOOK_SECRET` (no HePaid console access) webhooks are refused and `src/jobs/pay-in-poller.ts` polls each active salary account's credits; transfers and admin test pay-ins are confirmed by their outbox status checks. Recording a pay-in is idempotent by provider reference, so webhook and poll can both run.
 - `src/http/` Express plumbing: `parse()` (Zod → 400 with `fields`), `requireAuth`, rate limits, error handler.
 - `src/jobs/` background work. `outbox-worker.ts` delivers `outbox_messages` (FOR UPDATE SKIP LOCKED, backoff, at-least-once with the message id as idempotency key). Scheduled jobs (transfer reconciler, monthly summary) will use pg-boss.
 - `src/config/env.ts` parses `process.env` with Zod at boot; the app refuses to start on bad config.

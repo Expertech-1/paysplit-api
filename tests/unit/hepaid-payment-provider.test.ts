@@ -257,6 +257,7 @@ describe('HePaid test pay-ins', () => {
     await expect(provider.startTestPayIn(payIn)).resolves.toEqual({
       reference: '00000000-0000-4000-8000-000000000000',
       state: 'pending',
+      payIn: null,
       checkoutUrl: 'https://hepaid-checkout-dev-14573850302.europe-west1.run.app/pay/tok_test',
       failureReason: null,
     });
@@ -291,6 +292,58 @@ describe('HePaid test pay-ins', () => {
 
     expect(call(fetchMock, 0).url).toBe(`${BASE_URL}/v1/transactions/${payIn.reference}/verify`);
     expect(call(fetchMock, 0).idempotencyKey).not.toBe(call(fetchMock, 1).idempotencyKey);
+  });
+});
+
+describe('HePaid polling without webhooks', () => {
+  it("reads an account's confirmed credits as pay-ins, skipping unconfirmed ones", async () => {
+    const fetchMock = respondInOrder([200, fixture('virtual-account-credits')]);
+
+    await expect(provider.listCollectionAccountPayIns(holder.reference)).resolves.toEqual([
+      {
+        type: 'pay_in.succeeded',
+        origin: 'collection_account',
+        customerReference: holder.reference,
+        reference: '01a26b01-7c3e-7b10-8000-0a1b2c3d4e05',
+        amountMinor: 50_000_000n,
+        feeMinor: 30_000n,
+        currency: 'NGN',
+        paidAt: new Date('2026-12-11T12:15:46Z'),
+        senderName: 'ACME PAYROLL LTD',
+        senderBank: '058',
+        narration: 'December salary',
+      },
+    ]);
+    expect(call(fetchMock)).toMatchObject({
+      method: 'GET',
+      url: `${BASE_URL}/v1/virtual-accounts/${holder.reference}/transactions?page=1&pageSize=20`,
+    });
+  });
+
+  it('answers no pay-ins for an account HePaid does not know', async () => {
+    respondInOrder([404, fixture('error-not-found')]);
+    await expect(provider.listCollectionAccountPayIns(holder.reference)).resolves.toEqual([]);
+  });
+
+  it('returns a paid test pay-in as the pay-in to record, by our reference', async () => {
+    respondInOrder([200, fixture('transaction-succeeded')]);
+
+    await expect(provider.verifyTestPayIn('00000000-0000-4000-8000-000000000000')).resolves.toEqual(
+      {
+        reference: '00000000-0000-4000-8000-000000000000',
+        state: 'successful',
+        checkoutUrl: null,
+        failureReason: null,
+        payIn: expect.objectContaining({
+          origin: 'admin_test',
+          customerReference: '00000000-0000-4000-8000-000000000000',
+          reference: '00000000-0000-4000-8000-000000000000',
+          amountMinor: 2_500_000n,
+          feeMinor: 37_500n,
+          paidAt: new Date('2026-12-12T10:00:05Z'),
+        }),
+      },
+    );
   });
 });
 

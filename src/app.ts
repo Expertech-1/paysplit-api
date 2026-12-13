@@ -87,14 +87,15 @@ export function createServices(
 ): AppServices {
   const { db, logger, paymentProvider } = deps;
   const webAppUrl = deps.env.WEB_APP_URL;
+  const salaryAccountService = createSalaryAccountService({
+    db,
+    provider: paymentProvider,
+    logger,
+    webAppUrl,
+    onSalaryReceived: (tx, receipt) => enqueueAutomaticSplit(tx, receipt.id),
+  });
   return {
-    salaryAccountService: createSalaryAccountService({
-      db,
-      provider: paymentProvider,
-      logger,
-      webAppUrl,
-      onSalaryReceived: (tx, receipt) => enqueueAutomaticSplit(tx, receipt.id),
-    }),
+    salaryAccountService,
     splitsService: createSplitsService({ db, logger }),
     transfersService:
       paymentProvider &&
@@ -104,6 +105,7 @@ export function createServices(
       provider: paymentProvider,
       logger,
       webAppUrl,
+      recordPayIn: (payIn) => salaryAccountService.applyEvent(payIn),
     }),
   };
 }

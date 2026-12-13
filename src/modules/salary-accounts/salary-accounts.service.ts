@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { salaryReceiptPosting } from '../../core/ledger/salary-receipt.js';
 import type { Database, Executor } from '../../db/client.js';
+import { withoutQueryParams } from '../../db/errors.js';
 import type { SalaryAccount, SalaryReceipt, User } from '../../db/schema/index.js';
 import type { RequestContext } from '../../http/request-context.js';
 import { AppError, unauthenticated } from '../../lib/errors.js';
@@ -39,6 +40,7 @@ import {
   findSalaryReceipt,
   insertSalaryAccount,
   insertSalaryReceipt,
+  listActiveCustomerReferences,
   listSalaryReceipts,
   updateSalaryAccount,
 } from './salary-accounts.repository.js';
@@ -61,6 +63,7 @@ export function accountCheckDelayMs(check: number): number {
 }
 
 const RECENT_RECEIPTS = 5;
+const RECORDED = 'salary receipt recorded';
 /** Work done by the system, not on behalf of a request. */
 const SYSTEM_CONTEXT: RequestContext = { ip: null, userAgent: null };
 
@@ -83,6 +86,11 @@ export interface SalaryAccountService {
   check(userId: string, reference: string, check: number): Promise<void>;
   /** Applies a provider event and says what it did, for the event's record. */
   applyEvent(event: SalaryAccountEvent): Promise<string>;
+  /**
+   * Job: asks the provider for each active account's latest pay-ins and records new ones, for
+   * when no webhook endpoint is configured. Returns how many were new. Idempotent.
+   */
+  pollPayIns(): Promise<number>;
 }
 
 export function createSalaryAccountService(deps: {
@@ -372,7 +380,7 @@ export function createSalaryAccountService(deps: {
       const user = await findUserById(tx, account.userId);
       if (user?.activityEmails) await enqueueEmail(tx, salaryReceivedEmail(user, event, webAppUrl));
       await onSalaryReceived(tx, receipt);
-      return 'salary receipt recorded';
+      return RECORDED;
     });
   }
 
@@ -451,6 +459,27 @@ export function createSalaryAccountService(deps: {
 
     applyEvent(event) {
       return recordPayIn(event);
+    },
+
+    async pollPayIns() {
+      const payments = requireProvider();
+      let recorded = 0;
+      for (const reference of await listActiveCustomerReferences(db, payments.name)) {
+        try {
+          // Oldest first, so receipts (and their automatic split) follow the order money arrived.
+          const payIns = (await payments.listCollectionAccountPayIns(reference)).reverse();
+          for (const payIn of payIns) {
+            if ((await recordPayIn(payIn)) === RECORDED) recorded += 1;
+          }
+        } catch (error) {
+          // One account's failure must not stop the others; the next poll tries it again.
+          logger.warn(
+            { err: withoutQueryParams(error), reference },
+            'Could not poll a salary account for pay-ins',
+          );
+        }
+      }
+      return recorded;
     },
   };
 }

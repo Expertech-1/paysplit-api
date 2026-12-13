@@ -374,6 +374,26 @@ describe('admin test pay-ins', () => {
     expect(row).toMatchObject({ status: 'failed', failureReason: 'Declined' });
   });
 
+  it('confirms a paid pay-in on a check, without waiting for its webhook', async () => {
+    const admin = await signInAdmin();
+    const { id } = await readyCustomer();
+    ctx.payments.testPayInScript = 'pending';
+    const payInId = (await startPayIn(admin, id).expect(201)).body.id as string;
+    await ctx.runPaymentJobs();
+
+    ctx.payments.payTestPayIn(payInId);
+    await ctx.services.adminPayInsService.verify(payInId, 1);
+    await ctx.services.adminPayInsService.verify(payInId, 2);
+
+    const [row] = await ctx.db.select().from(adminPayIns);
+    expect(row).toMatchObject({ status: 'confirmed' });
+    const receipts = await ctx.db
+      .select()
+      .from(salaryReceipts)
+      .where(eq(salaryReceipts.origin, 'admin_test'));
+    expect(receipts).toHaveLength(1);
+  });
+
   it('marks a pay-in the provider refuses as failed, with the reason', async () => {
     const admin = await signInAdmin();
     const { id } = await readyCustomer();

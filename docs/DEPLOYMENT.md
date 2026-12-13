@@ -80,7 +80,7 @@ defaults to `PaySplit`. Never paste the token into chat, commits or screenshots.
    | `PREMBLY_API_KEY`       | Prembly sandbox secret key (see below)                   |
    | `PREMBLY_APP_ID`        | optional; only if your Prembly dashboard shows an app id |
    | `HEPAID_SECRET_KEY`     | HePaid **test** secret key, `hp_test_sk_...` (see below) |
-   | `HEPAID_WEBHOOK_SECRET` | HePaid webhook signing secret, `whsec_...` (see below)   |
+   | `HEPAID_WEBHOOK_SECRET` | optional; only with HePaid console access (see below)    |
    | `SENTRY_DSN`            | optional; leave empty                                    |
 
    If the Vercel URL is not known yet, enter a placeholder such as `https://example.com` and
@@ -106,21 +106,26 @@ a build that includes KYC: the API refuses to start in production without it. Sa
 
 1. Set `HEPAID_SECRET_KEY` on Render to the HePaid test secret key (`hp_test_sk_...`) issued with
    the brief. The API refuses to start in production without it.
-2. In the HePaid console (**Products > your product > Webhooks > Add endpoint**, mode **Test**),
-   add `https://<service>.onrender.com/webhooks/hepaid`. Copy the `whsec_...` signing secret,
-   shown once, into `HEPAID_WEBHOOK_SECRET`. Without it every webhook is refused, so pay-ins and
-   transfer outcomes are never confirmed. **Send test** delivers a `ping`, which the API stores
-   and ignores.
+2. Webhooks are optional. Without HePaid console access (the brief issues only the key), leave
+   `HEPAID_WEBHOOK_SECRET` empty: the API refuses every webhook and polls HePaid instead. Each
+   active salary account's latest credits are read every `PAY_IN_POLL_INTERVAL_SECONDS` (default
+   60), and transfers and admin test pay-ins are confirmed by their own status checks (transfers
+   first after 10 minutes). Polling only runs while the API is awake, so keep the monitor in step 6.
+   With console access, add `https://<service>.onrender.com/webhooks/hepaid` under **Products >
+   your product > Webhooks > Add endpoint** (mode **Test**) and copy the `whsec_...` signing
+   secret, shown once, into `HEPAID_WEBHOOK_SECRET`: confirmations then arrive at once and
+   polling stops. **Send test** delivers a `ping`, which the API stores and ignores.
 3. A customer opens their salary account from the dashboard after KYC by entering the BVN or NIN
    they verified: HePaid's Nigerian gateway (Monnify) needs it to reserve the account. The API
    checks it against the last four digits KYC kept, passes it to HePaid and never stores it.
    Monnify allows one account per customer identity.
 4. To pay a salary in, send a transfer to the account's **Wema** number from Monnify's bank
-   simulator, https://websim.sdk.monnify.com/?#/bankingapp. The `virtual_account.credited`
-   webhook credits the salary account and starts the split.
+   simulator, https://websim.sdk.monnify.com/?#/bankingapp. The next poll (or the
+   `virtual_account.credited` webhook) credits the salary account and starts the split.
 5. Payouts come from the HePaid product balance, with HePaid's fee added on top. The test key
    belongs to a product other candidates also use: events for their accounts and payments reach
-   the webhook too and are ignored because their references are not ours.
+   the webhook too and are ignored because their references are not ours. Polling reads only
+   PaySplit's own accounts.
 
 ### 9. Admin account and test pay-ins
 
@@ -138,8 +143,8 @@ forgot-password email.
 
 Admin test pay-ins (FR-32) need the HePaid **test** key: the API creates a hosted checkout in
 HePaid's sandbox with our pay-in id as the reference, and the admin page shows a **Pay in the
-sandbox** link. Pay it with the gateway's test card; HePaid then sends `payment.succeeded`, which
-confirms the pay-in and runs the user's split. With a live key, test pay-ins answer 409.
+sandbox** link. Pay it with the gateway's test card; HePaid's `payment.succeeded` webhook (or, without
+webhooks, the next status check, within a few minutes) confirms the pay-in and runs the user's split. With a live key, test pay-ins answer 409.
 
 ## Later changes
 

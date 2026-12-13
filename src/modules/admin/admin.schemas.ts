@@ -131,7 +131,7 @@ const payInFields = {
   failureReason: z.string().nullable(),
   checkoutUrl: z.url().nullable().meta({
     description:
-      "While pending: the provider's sandbox checkout. Open it and pay with the gateway's test card; the pay-in is confirmed by the provider's webhook.",
+      "While pending: the provider's sandbox checkout. Open it and pay with the gateway's test card; the provider then confirms the pay-in.",
   }),
   user: person,
   admin: person.omit({ email: true }),

@@ -89,8 +89,10 @@ const envSchema = z
       .string()
       .regex(/^hp_(test|live)_sk_/)
       .optional(),
-    // The webhook endpoint's signing secret, shown once in the HePaid console.
+    // The webhook endpoint's signing secret, shown once in the HePaid console. Optional: without
+    // it webhooks are refused and pay-ins are found by polling instead.
     HEPAID_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+    PAY_IN_POLL_INTERVAL_SECONDS: z.coerce.number().int().min(15).default(60),
     RATE_LIMIT_WEBHOOKS_PER_IP: z.coerce.number().int().positive().default(600),
     RATE_LIMIT_BANK_LOOKUPS_PER_USER: z.coerce.number().int().positive().default(30),
     // Run Now moves money: a few confirmed runs per 15 minutes is plenty for a person.

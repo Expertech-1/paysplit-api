@@ -7,6 +7,7 @@ import { createApp, createServices } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { createOutboxWorker, type OutboxHandler } from './jobs/outbox-worker.js';
+import { createPayInPoller } from './jobs/pay-in-poller.js';
 import { createPaymentOutboxHandlers } from './jobs/payment-handlers.js';
 import { createAccessTokenSigner } from './lib/access-tokens.js';
 import { createLogger } from './lib/logger.js';
@@ -51,7 +52,10 @@ const paymentProvider = env.HEPAID_SECRET_KEY
 if (!paymentProvider) {
   logger.warn('HEPAID_SECRET_KEY not set: salary accounts and webhooks answer 503 until it is');
 } else if (!env.HEPAID_WEBHOOK_SECRET) {
-  logger.warn('HEPAID_WEBHOOK_SECRET not set: every HePaid webhook is refused until it is');
+  logger.info(
+    { intervalSeconds: env.PAY_IN_POLL_INTERVAL_SECONDS },
+    'HEPAID_WEBHOOK_SECRET not set: webhooks are refused and HePaid is polled for pay-ins',
+  );
 }
 const deps = { env, db, logger, signer, verificationRouter, paymentProvider };
 const services = createServices(deps);
@@ -89,6 +93,18 @@ if (paymentProvider && services.transfersService) {
 const outboxWorker = createOutboxWorker({ db, logger, handlers: outboxHandlers });
 outboxWorker.start();
 
+// Without webhooks, salary pay-ins are found by polling; transfers and test pay-ins already have
+// their own status checks in the outbox.
+const payInPoller =
+  paymentProvider && !env.HEPAID_WEBHOOK_SECRET
+    ? createPayInPoller({
+        logger,
+        intervalMs: env.PAY_IN_POLL_INTERVAL_SECONDS * 1000,
+        poll: () => services.salaryAccountService.pollPayIns(),
+      })
+    : undefined;
+payInPoller?.start();
+
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'PaySplit API listening');
 });
@@ -104,6 +120,7 @@ async function shutdown(signal: string): Promise<void> {
       resolve();
     }),
   );
+  await payInPoller?.stop();
   await outboxWorker.stop();
   await pool.end();
   await Sentry.close(2_000);

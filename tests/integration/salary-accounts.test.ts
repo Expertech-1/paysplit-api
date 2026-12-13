@@ -271,6 +271,47 @@ describe('HePaid webhook', () => {
     expect(await auditActions()).toContain('salary.received');
   });
 
+  it('finds pay-ins by polling when webhooks are off, once each and oldest first', async () => {
+    const client = await withActiveAccount();
+    const { customerReference } = await onlyAccount();
+    if (!customerReference) throw new Error('No reference');
+    const payIn = {
+      amountMinor: 50_000_000n,
+      feeMinor: 30_000n,
+      currency: 'NGN',
+      senderName: 'ACME PAYROLL LTD',
+      senderBank: '058',
+      narration: 'December salary',
+    };
+    ctx.payments.credit(customerReference, {
+      ...payIn,
+      reference: 'trx_first',
+      paidAt: new Date('2026-12-11T12:00:00Z'),
+    });
+    ctx.payments.credit(customerReference, {
+      ...payIn,
+      reference: 'trx_second',
+      amountMinor: 10_000_000n,
+      paidAt: new Date('2026-12-11T13:00:00Z'),
+    });
+
+    expect(await ctx.services.salaryAccountService.pollPayIns()).toBe(2);
+    expect(await ctx.services.salaryAccountService.pollPayIns()).toBe(0);
+
+    const receipts = await ctx.db
+      .select({ reference: salaryReceipts.providerReference })
+      .from(salaryReceipts)
+      .orderBy(salaryReceipts.createdAt);
+    expect(receipts.map((row) => row.reference)).toEqual(['trx_first', 'trx_second']);
+    expect((await client.get()).body.balance).toEqual({ amountMinor: '60000000', currency: 'NGN' });
+  });
+
+  it('carries on when an account cannot be read, for the next poll to retry', async () => {
+    await withActiveAccount();
+    ctx.payments.creditsDown = true;
+    expect(await ctx.services.salaryAccountService.pollPayIns()).toBe(0);
+  });
+
   it('skips the salary email when the user turned activity emails off', async () => {
     const accessToken = await signUpWithApprovedKyc(ctx);
     await as(accessToken).request().expect(202);

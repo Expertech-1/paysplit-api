@@ -23,6 +23,18 @@ export async function findSalaryAccount(
   return row;
 }
 
+/** The provider's references for every active salary account it holds. */
+export async function listActiveCustomerReferences(
+  db: Executor,
+  provider: string,
+): Promise<string[]> {
+  const rows = await db
+    .select({ customerReference: salaryAccounts.customerReference })
+    .from(salaryAccounts)
+    .where(and(eq(salaryAccounts.provider, provider), eq(salaryAccounts.status, 'active')));
+  return rows.flatMap((row) => (row.customerReference ? [row.customerReference] : []));
+}
+
 export async function findSalaryAccountForUpdate(
   db: Executor,
   userId: string,

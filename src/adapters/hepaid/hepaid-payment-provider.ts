@@ -5,6 +5,7 @@ import {
   PaymentRejectedError,
   PaymentUnavailableError,
   type CollectionAccountResult,
+  type PayInEvent,
   type PaymentEvent,
   type PaymentProvider,
   type TestPayInResult,
@@ -98,6 +99,11 @@ const transaction = z.object({
   createdAt: z.iso.datetime({ offset: true }),
   sender: z.object({ accountName: z.string().nullish(), bankCode: z.string().nullish() }).nullish(),
 });
+
+/** How many recent credits each poll reads: far more than one account receives between polls. */
+const POLLED_CREDITS = 20;
+
+const transactionPage = z.object({ items: z.array(transaction) });
 
 const webhookBody = z.object({
   id: z.string().min(1),
@@ -235,6 +241,23 @@ export function createHepaidPaymentProvider(config: HepaidConfig): PaymentProvid
           ),
         ),
       );
+    },
+
+    async listCollectionAccountPayIns(reference) {
+      const query = new URLSearchParams({ page: '1', pageSize: String(POLLED_CREDITS) });
+      const page = await findOrNull(async () =>
+        read(
+          transactionPage,
+          await call(
+            'GET',
+            `/virtual-accounts/${encodeURIComponent(reference)}/transactions?${query.toString()}`,
+          ),
+          'account credits',
+        ),
+      );
+      return (page?.items ?? [])
+        .filter((credit) => credit.status === 'Succeeded')
+        .map((credit) => toPayInEvent(credit, 'collection_account', reference));
     },
 
     async listBanks() {
@@ -420,7 +443,7 @@ function transferState(status: string): TransferResult['state'] {
   }
 }
 
-/** `Pending`, and any status HePaid adds later, waits for the webhook. */
+/** `Pending`, and any status HePaid adds later, is checked again. */
 function toTestPayInResult(data: z.output<typeof transaction>): TestPayInResult {
   switch (data.status) {
     case 'Succeeded':
@@ -429,6 +452,7 @@ function toTestPayInResult(data: z.output<typeof transaction>): TestPayInResult 
       return {
         reference: data.reference,
         state: 'successful',
+        payIn: toPayInEvent(data, 'admin_test', data.reference),
         checkoutUrl: null,
         failureReason: null,
       };
@@ -437,6 +461,7 @@ function toTestPayInResult(data: z.output<typeof transaction>): TestPayInResult 
       return {
         reference: data.reference,
         state: 'failed',
+        payIn: null,
         checkoutUrl: null,
         failureReason: data.failureReason ?? `The payment was ${data.status.toLowerCase()}.`,
       };
@@ -444,6 +469,7 @@ function toTestPayInResult(data: z.output<typeof transaction>): TestPayInResult 
       return {
         reference: data.reference,
         state: 'pending',
+        payIn: null,
         checkoutUrl: data.checkoutUrl ?? null,
         failureReason: null,
       };
@@ -458,18 +484,27 @@ function toProviderAmount(amountMinor: bigint): number {
   return Number(amountMinor);
 }
 
-/**
- * What PaySplit is owed from a successful payment: the fee is ours unless the payer paid it. A
- * bank transfer into a virtual account is known by HePaid's id; a test pay-in by our reference.
- */
+/** A webhook's payment as a pay-in, once it succeeded. */
 function toPayIn(
   data: z.output<typeof transaction>,
-  origin: 'collection_account' | 'admin_test',
+  origin: PayInEvent['origin'],
   customerReference: string,
 ): PaymentEvent {
   if (data.status !== 'Succeeded') {
     return { type: 'ignored', reason: `payment status ${data.status}` };
   }
+  return toPayInEvent(data, origin, customerReference);
+}
+
+/**
+ * What PaySplit is owed from a successful payment: the fee is ours unless the payer paid it. A
+ * bank transfer into a virtual account is known by HePaid's id; a test pay-in by our reference.
+ */
+function toPayInEvent(
+  data: z.output<typeof transaction>,
+  origin: PayInEvent['origin'],
+  customerReference: string,
+): PayInEvent {
   return {
     type: 'pay_in.succeeded',
     origin,
