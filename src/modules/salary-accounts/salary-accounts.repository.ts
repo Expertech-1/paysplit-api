@@ -8,7 +8,7 @@ import {
 } from '../../db/schema/index.js';
 
 export type SalaryAccountChanges = Partial<
-  Omit<SalaryAccount, 'userId' | 'provider' | 'currency' | 'ledgerAccountId' | 'createdAt'>
+  Omit<SalaryAccount, 'userId' | 'currency' | 'ledgerAccountId' | 'createdAt'>
 >;
 
 export async function findSalaryAccount(
@@ -21,6 +21,18 @@ export async function findSalaryAccount(
     .where(eq(salaryAccounts.userId, userId))
     .limit(1);
   return row;
+}
+
+/** The provider's references for every active salary account it holds. */
+export async function listActiveCustomerReferences(
+  db: Executor,
+  provider: string,
+): Promise<string[]> {
+  const rows = await db
+    .select({ customerReference: salaryAccounts.customerReference })
+    .from(salaryAccounts)
+    .where(and(eq(salaryAccounts.provider, provider), eq(salaryAccounts.status, 'active')));
+  return rows.flatMap((row) => (row.customerReference ? [row.customerReference] : []));
 }
 
 export async function findSalaryAccountForUpdate(
@@ -57,7 +69,10 @@ export async function findSalaryAccountByCustomerForUpdate(
 
 export async function insertSalaryAccount(
   db: Executor,
-  row: Pick<SalaryAccount, 'userId' | 'provider' | 'currency' | 'ledgerAccountId' | 'status'>,
+  row: Pick<
+    SalaryAccount,
+    'userId' | 'provider' | 'currency' | 'ledgerAccountId' | 'status' | 'customerReference'
+  >,
 ): Promise<SalaryAccount> {
   const [inserted] = await db.insert(salaryAccounts).values(row).returning();
   if (!inserted) throw new Error('Salary account was not inserted');

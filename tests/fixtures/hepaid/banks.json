@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "data": [
+    {
+      "code": "058",
+      "name": "GTBank",
+      "logoUrl": null
+    },
+    {
+      "code": "044",
+      "name": "Access Bank",
+      "logoUrl": "https://api.hepaid.com/v1/bank-logos/access-2c198972.png"
+    },
+    {
+      "code": "058",
+      "name": "GTBank",
+      "logoUrl": null
+    }
+  ],
+  "error": null
+}

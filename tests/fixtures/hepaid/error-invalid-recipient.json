@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "invalid_recipient",
+    "message": "No account matches that bank code and account number.",
+    "details": null
+  }
+}

@@ -92,6 +92,13 @@
       "when": 1797072097494,
       "tag": "0012_notification_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797094564259,
+      "tag": "0013_admin_pay_in_checkout",
+      "breakpoints": true
     }
   ]
 }

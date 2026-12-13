@@ -56,9 +56,9 @@ import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
 import { buildOpenApiDocument } from './openapi/document.js';
 import {
-  createPaystackWebhookRouter,
-  PAYSTACK_WEBHOOK_PATH,
-} from './webhooks/paystack-webhook.routes.js';
+  createHepaidWebhookRouter,
+  HEPAID_WEBHOOK_PATH,
+} from './webhooks/hepaid-webhook.routes.js';
 
 export interface AppDependencies {
   env: Env;
@@ -66,7 +66,7 @@ export interface AppDependencies {
   logger: Logger;
   signer: AccessTokenSigner;
   verificationRouter: VerificationRouter;
-  /** Nigerian payments (Paystack); undefined when not configured. */
+  /** Nigerian payments (HePaid); undefined when not configured. */
   paymentProvider: PaymentProvider | undefined;
 }
 
@@ -87,19 +87,26 @@ export function createServices(
 ): AppServices {
   const { db, logger, paymentProvider } = deps;
   const webAppUrl = deps.env.WEB_APP_URL;
+  const salaryAccountService = createSalaryAccountService({
+    db,
+    provider: paymentProvider,
+    logger,
+    webAppUrl,
+    onSalaryReceived: (tx, receipt) => enqueueAutomaticSplit(tx, receipt.id),
+  });
   return {
-    salaryAccountService: createSalaryAccountService({
-      db,
-      provider: paymentProvider,
-      logger,
-      webAppUrl,
-      onSalaryReceived: (tx, receipt) => enqueueAutomaticSplit(tx, receipt.id),
-    }),
+    salaryAccountService,
     splitsService: createSplitsService({ db, logger }),
     transfersService:
       paymentProvider &&
       createTransfersService({ db, provider: paymentProvider, logger, webAppUrl }),
-    adminPayInsService: createAdminPayInsService({ db, provider: paymentProvider, logger }),
+    adminPayInsService: createAdminPayInsService({
+      db,
+      provider: paymentProvider,
+      logger,
+      webAppUrl,
+      recordPayIn: (payIn) => salaryAccountService.applyEvent(payIn),
+    }),
   };
 }
 
@@ -118,7 +125,6 @@ export function createApp(
     router: verificationRouter,
     logger,
     webAppUrl: env.WEB_APP_URL,
-    onApproved: (tx, user) => salaryAccountService.requestAfterKyc(tx, user),
   });
   const banksService = createBanksService({ provider: paymentProvider, logger });
   const beneficiariesService = createBeneficiariesService({
@@ -150,7 +156,7 @@ export function createApp(
   app.use(cors({ origin: env.WEB_APP_URL, credentials: false }));
   // These routes read their own bodies: the selfie a larger one after authentication and rate
   // limits, the webhook the raw bytes its signature covers.
-  const ownBodyPaths = new Set([SELFIE_PATH, PAYSTACK_WEBHOOK_PATH]);
+  const ownBodyPaths = new Set([SELFIE_PATH, HEPAID_WEBHOOK_PATH]);
   const jsonParser: RequestHandler = express.json({ limit: JSON_BODY_LIMIT });
   app.use((req, res, next) => {
     if (ownBodyPaths.has(req.path)) {
@@ -204,10 +210,17 @@ export function createApp(
       documentsByUser: rateLimiters.documentsByUser,
     }),
   );
-  app.use('/v1/salary-account', createSalaryAccountRouter({ salaryAccountService, requireAuth }));
+  app.use(
+    '/v1/salary-account',
+    createSalaryAccountRouter({
+      salaryAccountService,
+      requireAuth,
+      requestsByUser: rateLimiters.salaryAccountOpeningsByUser,
+    }),
+  );
   app.use('/v1/admin', createAdminRouter({ adminService, adminPayInsService, requireAuth }));
   app.use(
-    createPaystackWebhookRouter({
+    createHepaidWebhookRouter({
       db,
       provider: paymentProvider,
       logger,

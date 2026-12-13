@@ -27,6 +27,7 @@ export interface RateLimiters {
   loginByEmail: RequestHandler;
   emailActionsByEmail: RequestHandler;
   kycSubmissionsByUser: RequestHandler;
+  salaryAccountOpeningsByUser: RequestHandler;
   bankLookupsByUser: RequestHandler;
   splitRunsByUser: RequestHandler;
   documentsByUser: RequestHandler;
@@ -84,6 +85,13 @@ export function createRateLimiters(
       skipFailedRequests: true,
       limit: env.RATE_LIMIT_KYC_PER_USER,
       keyGenerator: (req) => `kyc:${req.auth?.userId ?? 'anonymous'}`,
+    }),
+    // Opening a salary account sends an identity number to the payment provider: as many tries
+    // per account as KYC checks, counted apart from them. Mount after requireAuth.
+    salaryAccountOpeningsByUser: rateLimit({
+      ...common,
+      limit: env.RATE_LIMIT_KYC_PER_USER,
+      keyGenerator: (req) => `salary-account:${req.auth?.userId ?? 'anonymous'}`,
     }),
     // Account lookups go to the bank network; stop one account from enumerating numbers.
     // Mount after requireAuth.

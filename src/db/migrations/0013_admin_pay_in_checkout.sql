@@ -1,0 +1,1 @@
+ALTER TABLE "admin_pay_ins" ADD COLUMN "checkout_url" text;

@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "insufficient_balance",
+    "message": "The balance cannot cover the amount and the fee.",
+    "details": null
+  }
+}

@@ -47,6 +47,8 @@ export const adminPayIns = pgTable(
     }),
     // Set before the first request to the provider: from then on, ask before charging again.
     submittedAt: timestampTz('submitted_at'),
+    // The provider's sandbox checkout page that pays it, while it is pending.
+    checkoutUrl: text('checkout_url'),
     confirmedAt: timestampTz('confirmed_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

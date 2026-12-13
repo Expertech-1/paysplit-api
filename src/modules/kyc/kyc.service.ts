@@ -59,10 +59,8 @@ export function createKycService(deps: {
   router: VerificationRouter;
   logger: Logger;
   webAppUrl: string;
-  /** Runs in the transaction that approves KYC (opens the salary account). */
-  onApproved: (tx: Executor, user: User) => Promise<void>;
 }): KycService {
-  const { db, router, logger, webAppUrl, onApproved } = deps;
+  const { db, router, logger, webAppUrl } = deps;
 
   async function loadApplicant(userId: string): Promise<Applicant> {
     const user = await findUserById(db, userId);
@@ -135,7 +133,6 @@ export function createKycService(deps: {
         subjectId: user.id,
         metadata: { ...auditMetadata(saved, provider.name), ...outcome.auditDetails },
       });
-      if (saved.status === 'approved') await onApproved(tx, user);
       if (outcome.email === 'approved') {
         await enqueueEmail(tx, kycApprovedEmail(user, webAppUrl));
       } else if (outcome.email) {

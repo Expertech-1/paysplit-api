@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "not_found",
+    "message": "No transfer with reference 'x'.",
+    "details": null
+  }
+}

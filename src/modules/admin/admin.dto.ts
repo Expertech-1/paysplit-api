@@ -76,6 +76,7 @@ export function toPayInFields(
     id: payIn.id,
     status: payIn.status,
     failureReason: payIn.failureReason,
+    checkoutUrl: payIn.status === 'pending' ? payIn.checkoutUrl : null,
     user: toPerson(people.user),
     admin: {
       id: people.admin.id,

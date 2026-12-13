@@ -5,7 +5,7 @@ import { salaryReceiptPosting } from '../../src/core/ledger/salary-receipt.js';
 const accounts = { salary: 'salary', settlement: 'settlement', fees: 'fees' };
 const receipt = (amountMinor: bigint, feeMinor: bigint) =>
   salaryReceiptPosting({
-    reference: 'salary_receipt:paystack:1',
+    reference: 'salary_receipt:hepaid:1',
     currency: 'NGN',
     amountMinor,
     feeMinor,

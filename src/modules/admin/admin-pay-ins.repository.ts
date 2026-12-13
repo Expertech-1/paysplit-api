@@ -3,7 +3,10 @@ import type { Executor } from '../../db/client.js';
 import { adminPayIns, type AdminPayIn } from '../../db/schema/index.js';
 
 export type AdminPayInChanges = Partial<
-  Pick<AdminPayIn, 'status' | 'failureReason' | 'submittedAt' | 'salaryReceiptId' | 'confirmedAt'>
+  Pick<
+    AdminPayIn,
+    'status' | 'failureReason' | 'submittedAt' | 'salaryReceiptId' | 'confirmedAt' | 'checkoutUrl'
+  >
 >;
 
 export async function insertAdminPayIn(

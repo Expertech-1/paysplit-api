@@ -6,6 +6,7 @@ import type { Logger } from '../../lib/logger.js';
 import {
   PaymentRejectedError,
   type PaymentProvider,
+  type PayInEvent,
   type TestPayInResult,
 } from '../../ports/payment-provider.js';
 import { recordAuditEvent } from '../audit/audit.repository.js';
@@ -32,7 +33,10 @@ import {
 } from './admin-pay-ins.repository.js';
 import type { AdminPayInDto, AdminPayInSummaryDto, PayInEligibilityDto } from './admin.schemas.js';
 
-/** Outbox topic: send a queued test pay-in to the provider. Payload { payInId }. */
+/**
+ * Outbox topic: create a queued test pay-in at the provider, which answers with a sandbox
+ * checkout the admin pays. Payload { payInId }.
+ */
 export const ADMIN_PAY_IN_START_TOPIC = 'admin_pay_in.start';
 /** Outbox topic: check a pending pay-in with the provider. Payload { payInId, check }. */
 export const ADMIN_PAY_IN_VERIFY_TOPIC = 'admin_pay_in.verify';
@@ -40,7 +44,7 @@ export const ADMIN_PAY_IN_VERIFY_TOPIC = 'admin_pay_in.verify';
 /** First check two minutes after sending, then doubling, at most an hour apart. */
 const FIRST_CHECK_DELAY_MS = 2 * 60 * 1000;
 const MAX_CHECK_DELAY_MS = 60 * 60 * 1000;
-/** About six hours of checks; after that the webhook alone can confirm it. */
+/** A few hours of checks; after that only a webhook can confirm it. */
 export const MAX_PAY_IN_CHECKS = 8;
 
 export function verifyDelayMs(check: number): number {
@@ -57,7 +61,7 @@ const SYSTEM_CONTEXT: RequestContext = { ip: null, userAgent: null };
 
 /**
  * Runs in the transaction that records the pay-in's salary receipt, with the user's salary
- * account locked. The provider's webhook is the only thing that confirms a test pay-in.
+ * account locked. Only the provider confirms a test pay-in: its webhook or a status check.
  */
 export async function confirmAdminPayIn(
   tx: Executor,
@@ -69,7 +73,7 @@ export async function confirmAdminPayIn(
   if (payIn.userId !== receipt.userId) {
     throw new Error(`Admin pay-in ${payInId} belongs to another user`);
   }
-  // The money arrived, so the webhook wins even over an earlier failure answer.
+  // The money arrived, so this wins even over an earlier failure answer.
   await updateOpenAdminPayIn(tx, payInId, {
     status: 'confirmed',
     failureReason: null,
@@ -119,8 +123,12 @@ export function createAdminPayInsService(deps: {
   /** Undefined when payments are not configured. */
   provider: PaymentProvider | undefined;
   logger: Logger;
+  /** The admin's checkout returns to the pay-in's page in the web app. */
+  webAppUrl: string;
+  /** Records a confirmed pay-in exactly as its webhook would (idempotent by reference). */
+  recordPayIn: (payIn: PayInEvent) => Promise<string>;
 }): AdminPayInsService {
-  const { db, provider, logger } = deps;
+  const { db, provider, logger, webAppUrl, recordPayIn } = deps;
 
   function requireTestProvider(): PaymentProvider {
     if (!provider) {
@@ -188,7 +196,7 @@ export function createAdminPayInsService(deps: {
 
   /**
    * Saves what the provider answered. Only `failed` is final here: anything else waits for the
-   * webhook, with checks queued in case it never comes. A webhook that confirmed it first wins.
+   * webhook or a later check that finds it paid. Whichever confirms it first wins.
    */
   async function settle(payIn: AdminPayIn, result: TestPayInResult, check: number): Promise<void> {
     await db.transaction(async (tx) => {
@@ -198,8 +206,10 @@ export function createAdminPayInsService(deps: {
         await fail(tx, current, result.failureReason ?? 'The provider refused the pay-in.');
         return;
       }
-      if (current.status === 'queued') {
-        await updateOpenAdminPayIn(tx, payIn.id, { status: 'pending' });
+      // A check may answer without the checkout link: keep the one the provider gave first.
+      const checkoutUrl = result.checkoutUrl ?? current.checkoutUrl;
+      if (current.status === 'queued' || checkoutUrl !== current.checkoutUrl) {
+        await updateOpenAdminPayIn(tx, payIn.id, { status: 'pending', checkoutUrl });
       }
       if (check <= MAX_PAY_IN_CHECKS) {
         await enqueueOutboxMessage(
@@ -214,21 +224,31 @@ export function createAdminPayInsService(deps: {
     });
   }
 
-  /** Sends the charge. A refusal for a reference the provider already has means it got it. */
-  async function charge(payments: PaymentProvider, payIn: AdminPayIn, payerEmail: string) {
+  /**
+   * Creates the sandbox payment. A refusal for a reference the provider already has means it
+   * got it.
+   */
+  async function charge(payments: PaymentProvider, payIn: AdminPayIn, payer: User) {
     try {
       return await payments.startTestPayIn({
         reference: payIn.id,
         amountMinor: payIn.amountMinor,
         currency: payIn.currency,
-        payerEmail,
+        payer: { email: payer.email, name: `${payer.firstName} ${payer.lastName}` },
+        returnUrl: `${webAppUrl}/admin/pay-ins/${payIn.id}`,
       });
     } catch (error) {
       if (!(error instanceof PaymentRejectedError)) throw error;
       const known = await payments.verifyTestPayIn(payIn.id);
       if (known) return known;
       logger.warn({ payInId: payIn.id, err: error }, 'Provider refused a test pay-in');
-      return { reference: payIn.id, state: 'failed' as const, failureReason: error.message };
+      return {
+        reference: payIn.id,
+        state: 'failed' as const,
+        payIn: null,
+        checkoutUrl: null,
+        failureReason: error.message,
+      };
     }
   }
 
@@ -319,7 +339,7 @@ export function createAdminPayInsService(deps: {
       const claimed = await claimAdminPayInSubmission(db, payIn.id);
       const result =
         (!claimed && (await provider.verifyTestPayIn(payIn.id))) ||
-        (await charge(provider, payIn, user.email));
+        (await charge(provider, payIn, user));
       await settle(payIn, result, 1);
       logger.info({ payInId, state: result.state }, 'Test pay-in sent');
     },
@@ -330,6 +350,12 @@ export function createAdminPayInsService(deps: {
       const result = await provider.verifyTestPayIn(payIn.id);
       if (!result) {
         await db.transaction((tx) => fail(tx, payIn, 'The provider has no record of this pay-in.'));
+        return;
+      }
+      // Confirms the pay-in without its webhook, which never comes when none is configured.
+      if (result.payIn) {
+        const outcome = await recordPayIn(result.payIn);
+        logger.info({ payInId, outcome }, 'Test pay-in confirmed by a check');
         return;
       }
       await settle(payIn, result, check + 1);
